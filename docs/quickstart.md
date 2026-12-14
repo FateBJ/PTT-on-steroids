@@ -44,7 +44,7 @@ Or start `pedal-gui`, pick the port and press Connect.
 
 ## 4. Pair a host
 
-The pedal keeps up to three BLE connections. A slot is paired once:
+The pedal keeps one BLE connection at a time; slots are remembered. A slot is paired once:
 
 1. Select the slot in the GUI or with `pedalctl slot N`.
 2. Press and hold the host button for three seconds (fast LED blink), or run
@@ -54,8 +54,10 @@ The pedal keeps up to three BLE connections. A slot is paired once:
 The active slot LED is solid when its host is connected, blinks slowly while
 the pedal advertises to a known host, and blinks fast in pairing mode.
 
-Switching slots does not disconnect the other hosts; reports go only to the
-active slot.
+Switching a slot disconnects the current host and advertises for the new one;
+the new host normally reconnects on its own. During pairing mode the pedal
+disconnects all hosts, advertises openly and ignores known hosts until a new
+one connects.
 
 ## 5. Macros
 
