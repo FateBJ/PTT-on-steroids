@@ -15,6 +15,7 @@
 
 static hosts_store_t state;
 static bool pending;
+static bool pairing;
 
 static uint32_t state_crc(const hosts_store_t *s);
 
@@ -39,15 +40,6 @@ static void save_work_handler(struct k_work *work)
 
 static K_WORK_DELAYABLE_DEFINE(save_work, save_work_handler);
 
-static uint32_t state_crc(const hosts_store_t *s)
-{
-	hosts_store_t tmp = *s;
-
-	tmp.crc = 0;
-
-	return crc32_ieee((const uint8_t *)&tmp, sizeof(tmp));
-}
-
 static void schedule_save(k_timeout_t delay)
 {
 	pending = true;
@@ -60,6 +52,15 @@ void hosts_flush(void)
 		(void)k_work_cancel_delayable(&save_work);
 		save_now();
 	}
+}
+
+static uint32_t state_crc(const hosts_store_t *s)
+{
+	hosts_store_t tmp = *s;
+
+	tmp.crc = 0;
+
+	return crc32_ieee((const uint8_t *)&tmp, sizeof(tmp));
 }
 
 int hosts_init(void)
@@ -93,17 +94,43 @@ bool hosts_peer(uint8_t slot, bt_addr_le_t *addr)
 	return true;
 }
 
-void hosts_set_peer(const bt_addr_le_t *addr)
+bool hosts_peer_valid(uint8_t slot)
 {
-	uint8_t slot = hosts_active();
+	return slot < PTT_HOST_COUNT && state.valid[slot];
+}
 
-	if (state.valid[slot] &&
-	    memcmp(state.peers[slot], addr, sizeof(bt_addr_le_t)) == 0) {
+int hosts_slot_for(const bt_addr_le_t *addr)
+{
+	for (int i = 0; i < PTT_HOST_COUNT; i++) {
+		if (state.valid[i] &&
+		    memcmp(state.peers[i], addr, sizeof(bt_addr_le_t)) == 0) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+int hosts_first_empty(void)
+{
+	for (int i = 0; i < PTT_HOST_COUNT; i++) {
+		if (!state.valid[i]) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+void hosts_assign(uint8_t slot, const bt_addr_le_t *addr)
+{
+	if (slot >= PTT_HOST_COUNT) {
 		return;
 	}
 
 	memcpy(state.peers[slot], addr, sizeof(bt_addr_le_t));
 	state.valid[slot] = 1;
+	pairing = false;
 	schedule_save(K_SECONDS(5));
 }
 
@@ -117,7 +144,7 @@ void hosts_select(uint8_t slot)
 	g_cfg.active_slot = slot;
 	schedule_save(K_MSEC(200));
 
-	ble_switch();
+	ble_refresh();
 }
 
 void hosts_next(void)
@@ -142,9 +169,12 @@ void hosts_pair(uint8_t slot)
 		return;
 	}
 
-	state.valid[slot] = 0;
-	memset(state.peers[slot], 0, sizeof(state.peers[slot]));
-	schedule_save(K_MSEC(200));
-
+	pairing = true;
+	hosts_clear(slot);
 	hosts_select(slot);
+}
+
+bool hosts_pairing_active(void)
+{
+	return pairing;
 }

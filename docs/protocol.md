@@ -55,6 +55,17 @@ with `"ev"`.
 |---|---|
 | `pedal` | `state` (1 pressed, 0 released), `t` (ms since boot), `slot` |
 
+## Host slots
+
+The pedal keeps up to three BLE connections at the same time. Switching the
+active slot does not disconnect any host; input reports are sent only to the
+connection of the active slot, so switching between already connected
+computers is instant.
+
+Advertising is filtered to the stored hosts. To pair a new computer, clear a
+slot with `pair_slot` (or hold the host button for two seconds): the pedal then
+advertises openly and the next host that connects is stored in that slot.
+
 ## Storage layout
 
 The board's 32 kB storage area is split into two partitions so that the

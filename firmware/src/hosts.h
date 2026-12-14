@@ -24,11 +24,15 @@ typedef struct {
 int hosts_init(void);
 uint8_t hosts_active(void);
 bool hosts_peer(uint8_t slot, bt_addr_le_t *addr);
+bool hosts_peer_valid(uint8_t slot);
+int hosts_slot_for(const bt_addr_le_t *addr);
+int hosts_first_empty(void);
+void hosts_assign(uint8_t slot, const bt_addr_le_t *addr);
 void hosts_select(uint8_t slot);
 void hosts_next(void);
 void hosts_pair(uint8_t slot);
 void hosts_clear(uint8_t slot);
-void hosts_set_peer(const bt_addr_le_t *addr);
 void hosts_flush(void);
+bool hosts_pairing_active(void);
 
 #endif /* PTT_HOSTS_H_ */

@@ -22,7 +22,7 @@
 #include "hid_report_desc.h"
 #include "hosts.h"
 
-static struct bt_conn *active_conn;
+static struct bt_conn *conns[PTT_HOST_COUNT];
 static atomic_t adv_err;
 static uint8_t protocol_mode = 1; /* 1 = report protocol */
 
@@ -159,59 +159,88 @@ static const struct bt_data sd[] = {
 		sizeof(CONFIG_BT_DEVICE_NAME) - 1),
 };
 
+static bool all_slots_connected(void)
+{
+	for (int i = 0; i < PTT_HOST_COUNT; i++) {
+		if (conns[i] == NULL) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static bool have_peers(void)
+{
+	for (int i = 0; i < PTT_HOST_COUNT; i++) {
+		bt_addr_le_t peer;
+
+		if (hosts_peer((uint8_t)i, &peer)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 static int start_advertising(void)
 {
-	bt_addr_le_t peer;
-	bool filtered = hosts_peer(hosts_active(), &peer);
 	struct bt_le_adv_param param = BT_LE_ADV_PARAM_INIT(
-		BT_LE_ADV_OPT_CONN | (filtered ? BT_LE_ADV_OPT_FILTER_CONN : 0U),
-		BT_GAP_ADV_FAST_INT_MIN_1, BT_GAP_ADV_FAST_INT_MAX_1, NULL);
+		BT_LE_ADV_OPT_CONN, BT_GAP_ADV_FAST_INT_MIN_1,
+		BT_GAP_ADV_FAST_INT_MAX_1, NULL);
+	bool filtered = have_peers() && !hosts_pairing_active();
+	int err;
 
 	(void)bt_le_filter_accept_list_clear();
 
 	if (filtered) {
-		if (bt_le_filter_accept_list_add(&peer) != 0) {
-			filtered = false;
-			param.options &= ~BT_LE_ADV_OPT_FILTER_CONN;
+		for (int i = 0; i < PTT_HOST_COUNT; i++) {
+			bt_addr_le_t peer;
+
+			if (hosts_peer((uint8_t)i, &peer) &&
+			    bt_le_filter_accept_list_add(&peer) != 0) {
+				filtered = false;
+			}
 		}
 	}
 
-	return bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
-}
-
-void ble_switch(void)
-{
-	if (active_conn != NULL) {
-		(void)bt_conn_disconnect(active_conn,
-					 BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-		return;
+	if (filtered) {
+		param.options |= BT_LE_ADV_OPT_FILTER_CONN;
 	}
 
+	err = bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
+
+	return err;
+}
+
+static void adv_work_handler(struct k_work *work);
+
+static K_WORK_DELAYABLE_DEFINE(adv_work, adv_work_handler);
+
+static void adv_work_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
 	(void)bt_le_adv_stop();
-	(void)start_advertising();
+
+	if (!all_slots_connected()) {
+		int err = start_advertising();
+
+		atomic_set(&adv_err, (err == -EALREADY) ? 0 : err);
+	}
+
+	/* Watchdog: recover if the controller ever stops advertising. */
+	k_work_reschedule(&adv_work, K_SECONDS(5));
+}
+
+void ble_refresh(void)
+{
+	k_work_reschedule(&adv_work, K_MSEC(100));
 }
 
 int ble_adv_start(void)
 {
 	return start_advertising();
-}
-
-static void adv_work_handler(struct k_work *work);
-static K_WORK_DELAYABLE_DEFINE(adv_work, adv_work_handler);
-
-static void adv_work_handler(struct k_work *work)
-{
-	int err;
-
-	ARG_UNUSED(work);
-
-	if (active_conn == NULL) {
-		(void)bt_le_adv_stop();
-		err = start_advertising();
-		atomic_set(&adv_err, (err == -EALREADY) ? 0 : err);
-	}
-
-	k_work_reschedule(&adv_work, K_SECONDS(3));
 }
 
 int ble_adv_error(void)
@@ -221,47 +250,60 @@ int ble_adv_error(void)
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
+	const bt_addr_le_t *dst;
+	int slot;
+
 	if (err) {
 		return;
 	}
 
-	if (active_conn != NULL) {
-		bt_conn_unref(active_conn);
-	}
-	active_conn = bt_conn_ref(conn);
+	dst = bt_conn_get_dst(conn);
+	slot = hosts_slot_for(dst);
 
-	if (bt_conn_get_security(conn) >= BT_SECURITY_L2) {
-		hosts_set_peer(bt_conn_get_dst(conn));
-	} else {
+	if (slot < 0) {
+		/* New host: put it into the active slot, or the first empty one. */
+		slot = hosts_active();
+		if (hosts_peer_valid((uint8_t)slot)) {
+			slot = hosts_first_empty();
+		}
+		if (slot < 0) {
+			(void)bt_conn_disconnect(conn,
+						 BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+			return;
+		}
+		hosts_assign((uint8_t)slot, dst);
+	}
+
+	if (conns[slot] != NULL) {
+		bt_conn_unref(conns[slot]);
+	}
+	conns[slot] = bt_conn_ref(conn);
+
+	if (bt_conn_get_security(conn) < BT_SECURITY_L2) {
 		(void)bt_conn_set_security(conn, BT_SECURITY_L2);
 	}
+
+	ble_refresh();
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	ARG_UNUSED(reason);
 
-	if (active_conn == conn) {
-		bt_conn_unref(active_conn);
-		active_conn = NULL;
+	for (int i = 0; i < PTT_HOST_COUNT; i++) {
+		if (conns[i] == conn) {
+			bt_conn_unref(conns[i]);
+			conns[i] = NULL;
+		}
 	}
 
 	hosts_flush();
-	(void)start_advertising();
-}
-
-static void security_changed(struct bt_conn *conn, bt_security_t level,
-			     enum bt_security_err err)
-{
-	if (err == BT_SECURITY_ERR_SUCCESS && level >= BT_SECURITY_L2) {
-		hosts_set_peer(bt_conn_get_dst(conn));
-	}
+	ble_refresh();
 }
 
 BT_CONN_CB_DEFINE(conn_callbacks) = {
 	.connected = connected,
 	.disconnected = disconnected,
-	.security_changed = security_changed,
 };
 
 static void auth_cancel(struct bt_conn *conn)
@@ -275,14 +317,15 @@ static struct bt_conn_auth_cb auth_cb = {
 
 bool ble_connected(void)
 {
-	return active_conn != NULL;
+	return conns[hosts_active()] != NULL;
 }
 
 int ble_hid_report(uint8_t report_id, const uint8_t *data, size_t len)
 {
+	struct bt_conn *conn = conns[hosts_active()];
 	const struct bt_gatt_attr *attr;
 
-	if (active_conn == NULL) {
+	if (conn == NULL) {
 		return -ENOTCONN;
 	}
 
@@ -300,11 +343,11 @@ int ble_hid_report(uint8_t report_id, const uint8_t *data, size_t len)
 		return -EINVAL;
 	}
 
-	if (!bt_gatt_is_subscribed(active_conn, attr, BT_GATT_CCC_NOTIFY)) {
+	if (!bt_gatt_is_subscribed(conn, attr, BT_GATT_CCC_NOTIFY)) {
 		return -EAGAIN;
 	}
 
-	return bt_gatt_notify(active_conn, attr, data, len);
+	return bt_gatt_notify(conn, attr, data, len);
 }
 
 int ble_init(void)
@@ -328,7 +371,7 @@ int ble_init(void)
 
 	err = start_advertising();
 	atomic_set(&adv_err, err);
-	k_work_reschedule(&adv_work, K_SECONDS(3));
+	k_work_reschedule(&adv_work, K_SECONDS(5));
 
 	return err;
 }
