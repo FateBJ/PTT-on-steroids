@@ -1,0 +1,10 @@
+[package]
+name = "pedalctl"
+description = "Command line configurator for the PTT on Steroids pedal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pedal-core = { path = "../pedal-core" }
+serde_json = "1.0"

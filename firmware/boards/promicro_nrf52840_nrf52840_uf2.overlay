@@ -38,4 +38,29 @@
 		led-slot2 = &led_slot2;
 		led-slot3 = &led_slot3;
 	};
+
+	/* Not used by the pedal; disabling frees the pins and saves power. */
+	pwmleds {
+		status = "disabled";
+	};
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+&i2c0 {
+	status = "disabled";
+};
+
+&i2c1 {
+	status = "disabled";
+};
+
+&spi2 {
+	status = "disabled";
+};
+
+&pwm0 {
+	status = "disabled";
 };

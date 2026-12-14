@@ -35,8 +35,11 @@ tools/      Release and flashing helpers
 
 ## Status
 
-Milestone 0 — repository scaffolding, protocol specification, USB HID + CDC firmware.
-See the roadmap in `README.ru.md` and the issue tracker.
+- USB HID (keyboard, mouse, consumer) + CDC composite — done
+- JSON configuration protocol with persistent storage — done
+- BLE HID (HOGP) with bonding — done
+- Command line configurator (`pedalctl`) — done
+- GUI configurator, three host slots, macros — in progress
 
 ## Building
 
