@@ -8,6 +8,8 @@ target_sources(app PRIVATE
   src/main.c
   src/usb.c
   src/hid.c
+  src/hid_desc.c
+  src/ble.c
   src/pedal.c
   src/proto.c
   src/cfg.c

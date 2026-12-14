@@ -20,4 +20,8 @@ int hid_mouse(uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel);
 int hid_consumer(uint16_t usage);
 int hid_last_error(void);
 
+enum hid_transport { HID_TX_AUTO = 0, HID_TX_USB = 1, HID_TX_BLE = 2 };
+void hid_set_transport(enum hid_transport t);
+int hid_get_transport(void);
+
 #endif /* PTT_HID_H_ */

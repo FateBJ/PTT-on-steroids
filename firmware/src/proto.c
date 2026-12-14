@@ -11,11 +11,13 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/reboot.h>
+#include <zephyr/bluetooth/bluetooth.h>
 
 #include <nrf.h>
 #include <zephyr/sys/ring_buffer.h>
 
 #include "actions.h"
+#include "ble.h"
 #include "cfg.h"
 #include "hid.h"
 #include "store.h"
@@ -30,6 +32,7 @@ RING_BUF_DECLARE(rx_ring, RX_RING_SIZE);
 static const struct device *cdc;
 static bool dtr;
 static int hid_err;
+static int ble_err;
 
 void proto_set_dtr(bool on)
 {
@@ -39,6 +42,11 @@ void proto_set_dtr(bool on)
 void proto_set_hid_status(int err)
 {
 	hid_err = err;
+}
+
+void proto_set_ble_status(int err)
+{
+	ble_err = err;
 }
 
 static void cdc_irq(const struct device *dev, void *user_data)
@@ -86,8 +94,12 @@ static void send_info(void)
 	snprintf(out, sizeof(out),
 		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.2.0\","
 		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
-		 "\"ready\":%d,\"slot\":%u,\"caps\":[\"hid\",\"usb\",\"cdc\",\"cfg\"]}",
-		 hid_err == 0 ? 1 : 0, hid_err, hid_ready() ? 1 : 0, g_cfg.active_slot);
+		 "\"ready\":%d,\"ble\":%d,\"ble_err\":%d,\"conn\":%d,"
+		 "\"tx\":%d,\"slot\":%u,"
+		 "\"caps\":[\"hid\",\"usb\",\"ble\",\"cdc\",\"cfg\"]}",
+		 hid_err == 0 ? 1 : 0, hid_err, hid_ready() ? 1 : 0,
+		 ble_err == 0 ? 1 : 0, ble_err, ble_connected() ? 1 : 0,
+		 hid_get_transport(), g_cfg.active_slot);
 	send_line(out);
 }
 
@@ -163,6 +175,46 @@ static void handle_line(char *line)
 		send_line("{\"ok\":true}");
 		k_msleep(50);
 		sys_reboot(SYS_REBOOT_COLD);
+		return;
+	}
+
+	if (strstr(line, "\"adv\"") != NULL) {
+		char out[96];
+		int stopped = bt_le_adv_stop();
+		int started = ble_adv_start();
+
+		snprintf(out, sizeof(out),
+			 "{\"ok\":true,\"stop\":%d,\"start\":%d}",
+			 stopped, started);
+		send_line(out);
+		return;
+	}
+
+	if (strstr(line, "\"btaddr\"") != NULL) {
+		char addr[BT_ADDR_LE_STR_LEN] = "none";
+		bt_addr_le_t addrs[CONFIG_BT_ID_MAX];
+		size_t count = ARRAY_SIZE(addrs);
+		char out[128];
+
+		bt_id_get(addrs, &count);
+		if (count > 0) {
+			bt_addr_le_to_str(&addrs[0], addr, sizeof(addr));
+		}
+		snprintf(out, sizeof(out), "{\"ok\":true,\"addr\":\"%s\",\"ready\":%d}",
+			 addr, bt_is_ready() ? 1 : 0);
+		send_line(out);
+		return;
+	}
+
+	if (strstr(line, "\"transport\"") != NULL) {
+		if (strstr(line, "\"usb\"") != NULL) {
+			hid_set_transport(HID_TX_USB);
+		} else if (strstr(line, "\"ble\"") != NULL) {
+			hid_set_transport(HID_TX_BLE);
+		} else {
+			hid_set_transport(HID_TX_AUTO);
+		}
+		send_line("{\"ok\":true}");
 		return;
 	}
 

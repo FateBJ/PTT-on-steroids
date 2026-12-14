@@ -6,6 +6,7 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 
+#include "ble.h"
 #include "cfg.h"
 #include "hid.h"
 #include "pedal.h"
@@ -96,6 +97,7 @@ int main(void)
 	}
 
 	int hid_err;
+	int ble_err;
 
 	/* HID must be registered before the USB classes are enumerated. */
 	hid_err = hid_init();
@@ -106,10 +108,14 @@ int main(void)
 		fail_loop(err);
 	}
 
+	/* BLE is optional: USB remains usable if the radio fails. */
+	ble_err = ble_init();
+
 	/* The pedal and the protocol are not fatal: USB may still be usable. */
 	(void)pedal_init();
 	(void)proto_init();
 	proto_set_hid_status(hid_err);
+	proto_set_ble_status(ble_err);
 	pedal_start();
 
 	/* Steady light: USB initialised, the device is up. */

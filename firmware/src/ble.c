@@ -1,0 +1,265 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Minimal HID over GATT (HOGP) service with three input reports:
+ *   1 keyboard, 2 mouse, 3 consumer control.
+ *
+ * Upstream Zephyr has no ready-made HIDS service, so the service is defined
+ * here directly. Boot protocol is not implemented; hosts use report protocol.
+ */
+
+#include "ble.h"
+
+#include <errno.h>
+
+#include <zephyr/kernel.h>
+#include <zephyr/settings/settings.h>
+#include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/gatt.h>
+#include <zephyr/bluetooth/uuid.h>
+
+#include "hid_report_desc.h"
+
+static struct bt_conn *active_conn;
+static uint8_t protocol_mode = 1; /* 1 = report protocol */
+
+static ssize_t read_hid_info(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			     void *buf, uint16_t len, uint16_t offset)
+{
+	/* HID version 1.11, country 0, flags: normally connectable */
+	static const uint8_t info[4] = { 0x11, 0x01, 0x00, 0x02 };
+
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, info, sizeof(info));
+}
+
+static ssize_t read_report_map(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			       void *buf, uint16_t len, uint16_t offset)
+{
+	return bt_gatt_attr_read(conn, attr, buf, len, offset,
+				 hid_report_desc, hid_report_desc_len);
+}
+
+static ssize_t read_report(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			   void *buf, uint16_t len, uint16_t offset)
+{
+	ARG_UNUSED(attr);
+
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, NULL, 0);
+}
+
+static ssize_t read_report_ref(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			       void *buf, uint16_t len, uint16_t offset)
+{
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, attr->user_data, 2);
+}
+
+static ssize_t write_ctrl_point(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				const void *buf, uint16_t len, uint16_t offset,
+				uint8_t flags)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(attr);
+	ARG_UNUSED(buf);
+	ARG_UNUSED(offset);
+	ARG_UNUSED(flags);
+
+	return len;
+}
+
+static ssize_t read_protocol_mode(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				  void *buf, uint16_t len, uint16_t offset)
+{
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, &protocol_mode, 1);
+}
+
+static ssize_t write_protocol_mode(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				   const void *buf, uint16_t len, uint16_t offset,
+				   uint8_t flags)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(attr);
+	ARG_UNUSED(flags);
+
+	if (offset != 0 || len != 1) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
+	}
+
+	protocol_mode = *(const uint8_t *)buf;
+
+	return len;
+}
+
+static void ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
+{
+	ARG_UNUSED(attr);
+	ARG_UNUSED(value);
+}
+
+static uint8_t report_ref_keyboard[2] = { HID_REPORT_ID_KEYBOARD, 0x01 };
+static uint8_t report_ref_mouse[2] = { HID_REPORT_ID_MOUSE, 0x01 };
+static uint8_t report_ref_consumer[2] = { HID_REPORT_ID_CONSUMER, 0x01 };
+
+#define ATTR_REPORT_KB     &hids_svc.attrs[10]
+#define ATTR_REPORT_MOUSE  &hids_svc.attrs[14]
+#define ATTR_REPORT_CONSUMER &hids_svc.attrs[18]
+
+BT_GATT_SERVICE_DEFINE(hids_svc,
+	BT_GATT_PRIMARY_SERVICE(BT_UUID_HIDS),
+	BT_GATT_CHARACTERISTIC(BT_UUID_HIDS_INFO, BT_GATT_CHRC_READ,
+			       BT_GATT_PERM_READ, read_hid_info, NULL, NULL),
+	BT_GATT_CHARACTERISTIC(BT_UUID_HIDS_REPORT_MAP, BT_GATT_CHRC_READ,
+			       BT_GATT_PERM_READ, read_report_map, NULL, NULL),
+	BT_GATT_CHARACTERISTIC(BT_UUID_HIDS_CTRL_POINT,
+			       BT_GATT_CHRC_WRITE_WITHOUT_RESP,
+			       BT_GATT_PERM_WRITE, NULL, write_ctrl_point, NULL),
+	BT_GATT_CHARACTERISTIC(BT_UUID_HIDS_PROTOCOL_MODE,
+			       BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE_WITHOUT_RESP,
+			       BT_GATT_PERM_READ | BT_GATT_PERM_WRITE,
+			       read_protocol_mode, write_protocol_mode, NULL),
+
+	/* Keyboard */
+	BT_GATT_CHARACTERISTIC(BT_UUID_HIDS_REPORT,
+			       BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_READ,
+			       read_report, NULL, NULL),
+	BT_GATT_CCC(ccc_changed, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+	BT_GATT_DESCRIPTOR(BT_UUID_HIDS_REPORT_REF, BT_GATT_PERM_READ,
+			   read_report_ref, NULL, report_ref_keyboard),
+
+	/* Mouse */
+	BT_GATT_CHARACTERISTIC(BT_UUID_HIDS_REPORT,
+			       BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_READ,
+			       read_report, NULL, NULL),
+	BT_GATT_CCC(ccc_changed, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+	BT_GATT_DESCRIPTOR(BT_UUID_HIDS_REPORT_REF, BT_GATT_PERM_READ,
+			   read_report_ref, NULL, report_ref_mouse),
+
+	/* Consumer control */
+	BT_GATT_CHARACTERISTIC(BT_UUID_HIDS_REPORT,
+			       BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_READ,
+			       read_report, NULL, NULL),
+	BT_GATT_CCC(ccc_changed, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+	BT_GATT_DESCRIPTOR(BT_UUID_HIDS_REPORT_REF, BT_GATT_PERM_READ,
+			   read_report_ref, NULL, report_ref_consumer),
+);
+
+static const struct bt_data ad[] = {
+	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
+	BT_DATA_BYTES(BT_DATA_UUID16_ALL,
+		      BT_UUID_16_ENCODE(BT_UUID_HIDS_VAL)),
+};
+
+static const struct bt_data sd[] = {
+	BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME,
+		sizeof(CONFIG_BT_DEVICE_NAME) - 1),
+};
+
+static int start_advertising(void)
+{
+	return bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad),
+			       sd, ARRAY_SIZE(sd));
+}
+
+int ble_adv_start(void)
+{
+	return start_advertising();
+}
+
+static void connected(struct bt_conn *conn, uint8_t err)
+{
+	if (err) {
+		return;
+	}
+
+	if (active_conn != NULL) {
+		bt_conn_unref(active_conn);
+	}
+	active_conn = bt_conn_ref(conn);
+
+	(void)bt_conn_set_security(conn, BT_SECURITY_L2);
+}
+
+static void disconnected(struct bt_conn *conn, uint8_t reason)
+{
+	ARG_UNUSED(reason);
+
+	if (active_conn == conn) {
+		bt_conn_unref(active_conn);
+		active_conn = NULL;
+	}
+
+	(void)start_advertising();
+}
+
+BT_CONN_CB_DEFINE(conn_callbacks) = {
+	.connected = connected,
+	.disconnected = disconnected,
+};
+
+static void auth_cancel(struct bt_conn *conn)
+{
+	ARG_UNUSED(conn);
+}
+
+static struct bt_conn_auth_cb auth_cb = {
+	.cancel = auth_cancel,
+};
+
+bool ble_connected(void)
+{
+	return active_conn != NULL;
+}
+
+int ble_hid_report(uint8_t report_id, const uint8_t *data, size_t len)
+{
+	const struct bt_gatt_attr *attr;
+
+	if (active_conn == NULL) {
+		return -ENOTCONN;
+	}
+
+	switch (report_id) {
+	case HID_REPORT_ID_KEYBOARD:
+		attr = ATTR_REPORT_KB;
+		break;
+	case HID_REPORT_ID_MOUSE:
+		attr = ATTR_REPORT_MOUSE;
+		break;
+	case HID_REPORT_ID_CONSUMER:
+		attr = ATTR_REPORT_CONSUMER;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	if (!bt_gatt_is_subscribed(active_conn, attr, BT_GATT_CCC_NOTIFY)) {
+		return -EAGAIN;
+	}
+
+	return bt_gatt_notify(active_conn, attr, data, len);
+}
+
+int ble_init(void)
+{
+	int err;
+
+	err = bt_enable(NULL);
+	if (err) {
+		return err;
+	}
+
+	err = bt_conn_auth_cb_register(&auth_cb);
+	if (err) {
+		return err;
+	}
+
+	err = settings_load();
+	if (err) {
+		return err;
+	}
+
+	return start_advertising();
+}

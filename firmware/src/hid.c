@@ -10,11 +10,13 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/usb/class/usbd_hid.h>
 
+#include "ble.h"
 #include "hid_report_desc.h"
 
 static const struct device *const hid_dev = DEVICE_DT_GET_ONE(zephyr_hid_device);
 static atomic_t hid_active;
 static atomic_t hid_last_err;
+static int hid_tx = HID_TX_AUTO;
 
 static void hid_iface_ready(const struct device *dev, const bool ready)
 {
@@ -46,7 +48,7 @@ int hid_init(void)
 	}
 
 	return hid_device_register(hid_dev, hid_report_desc,
-				   sizeof(hid_report_desc), &hid_ops);
+				   hid_report_desc_len, &hid_ops);
 }
 
 bool hid_ready(void)
@@ -59,14 +61,21 @@ static int hid_send(uint8_t report_id, const uint8_t *data, size_t len)
 	uint8_t buf[16] __aligned(4);
 	int rc;
 
-	if (!hid_ready()) {
-		rc = -EACCES;
-	} else if (len + 1U > sizeof(buf)) {
-		rc = -EINVAL;
+	bool use_usb = (hid_tx == HID_TX_USB) ||
+		       (hid_tx == HID_TX_AUTO && hid_ready());
+
+	if (use_usb && hid_ready()) {
+		if (len + 1U > sizeof(buf)) {
+			rc = -EINVAL;
+		} else {
+			buf[0] = report_id;
+			memcpy(&buf[1], data, len);
+			rc = hid_device_submit_report(hid_dev,
+						      (uint16_t)(len + 1U), buf);
+		}
 	} else {
-		buf[0] = report_id;
-		memcpy(&buf[1], data, len);
-		rc = hid_device_submit_report(hid_dev, (uint16_t)(len + 1U), buf);
+		/* No USB host: use the BLE HID service (data without report ID). */
+		rc = ble_hid_report(report_id, data, len);
 	}
 
 	atomic_set(&hid_last_err, rc);
@@ -77,6 +86,16 @@ static int hid_send(uint8_t report_id, const uint8_t *data, size_t len)
 int hid_last_error(void)
 {
 	return (int)atomic_get(&hid_last_err);
+}
+
+void hid_set_transport(enum hid_transport t)
+{
+	hid_tx = t;
+}
+
+int hid_get_transport(void)
+{
+	return hid_tx;
 }
 
 int hid_keyboard_state(uint8_t mods, const uint8_t keys[6])
