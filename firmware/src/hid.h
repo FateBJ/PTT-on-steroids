@@ -18,5 +18,6 @@ int hid_keyboard(uint8_t mods, uint8_t usage);
 int hid_keyboard_state(uint8_t mods, const uint8_t keys[6]);
 int hid_mouse(uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel);
 int hid_consumer(uint16_t usage);
+int hid_last_error(void);
 
 #endif /* PTT_HID_H_ */

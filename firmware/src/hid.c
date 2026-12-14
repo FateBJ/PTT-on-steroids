@@ -14,6 +14,7 @@
 
 static const struct device *const hid_dev = DEVICE_DT_GET_ONE(zephyr_hid_device);
 static atomic_t hid_active;
+static atomic_t hid_last_err;
 
 static void hid_iface_ready(const struct device *dev, const bool ready)
 {
@@ -56,15 +57,26 @@ bool hid_ready(void)
 static int hid_send(uint8_t report_id, const uint8_t *data, size_t len)
 {
 	uint8_t buf[16] __aligned(4);
+	int rc;
 
-	if (!hid_ready() || len + 1U > sizeof(buf)) {
-		return -EACCES;
+	if (!hid_ready()) {
+		rc = -EACCES;
+	} else if (len + 1U > sizeof(buf)) {
+		rc = -EINVAL;
+	} else {
+		buf[0] = report_id;
+		memcpy(&buf[1], data, len);
+		rc = hid_device_submit_report(hid_dev, (uint16_t)(len + 1U), buf);
 	}
 
-	buf[0] = report_id;
-	memcpy(&buf[1], data, len);
+	atomic_set(&hid_last_err, rc);
 
-	return hid_device_submit_report(hid_dev, (uint16_t)(len + 1U), buf);
+	return rc;
+}
+
+int hid_last_error(void)
+{
+	return (int)atomic_get(&hid_last_err);
 }
 
 int hid_keyboard_state(uint8_t mods, const uint8_t keys[6])

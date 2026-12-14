@@ -14,6 +14,7 @@
 
 #include "actions.h"
 #include "cfg.h"
+#include "hid.h"
 #include "store.h"
 #include "usb.h"
 
@@ -82,8 +83,8 @@ static void send_info(void)
 	snprintf(out, sizeof(out),
 		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.2.0\","
 		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
-		 "\"slot\":%u,\"caps\":[\"hid\",\"usb\",\"cdc\",\"cfg\"]}",
-		 hid_err == 0 ? 1 : 0, hid_err, g_cfg.active_slot);
+		 "\"ready\":%d,\"slot\":%u,\"caps\":[\"hid\",\"usb\",\"cdc\",\"cfg\"]}",
+		 hid_err == 0 ? 1 : 0, hid_err, hid_ready() ? 1 : 0, g_cfg.active_slot);
 	send_line(out);
 }
 
@@ -148,8 +149,13 @@ static void handle_line(char *line)
 	}
 
 	if (strstr(line, "\"test\"") != NULL) {
+		char out[96];
+
 		actions_tap(&g_cfg.press);
-		send_line("{\"ok\":true}");
+		snprintf(out, sizeof(out),
+			 "{\"ok\":true,\"ready\":%d,\"hid_rc\":%d}",
+			 hid_ready() ? 1 : 0, hid_last_error());
+		send_line(out);
 		return;
 	}
 
