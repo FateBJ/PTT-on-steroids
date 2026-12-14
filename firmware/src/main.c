@@ -6,9 +6,11 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 
+#include "cfg.h"
 #include "hid.h"
 #include "pedal.h"
 #include "proto.h"
+#include "store.h"
 #include "usb.h"
 
 static const struct gpio_dt_spec led_status =
@@ -89,6 +91,10 @@ int main(void)
 	/* Two quick blinks: the application is running. */
 	blink(2, 150, 150);
 
+	if (store_init() != 0 || store_load(&g_cfg) != 0) {
+		cfg_defaults(&g_cfg);
+	}
+
 	int hid_err;
 
 	/* HID must be registered before the USB classes are enumerated. */
@@ -104,6 +110,7 @@ int main(void)
 	(void)pedal_init();
 	(void)proto_init();
 	proto_set_hid_status(hid_err);
+	pedal_start();
 
 	/* Steady light: USB initialised, the device is up. */
 	gpio_pin_set_dt(&led_status, 1);

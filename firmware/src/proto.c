@@ -12,10 +12,14 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/ring_buffer.h>
 
+#include "actions.h"
+#include "cfg.h"
+#include "store.h"
 #include "usb.h"
 
-#define RX_RING_SIZE 1024
-#define LINE_MAX    512
+#define RX_RING_SIZE 4096
+#define LINE_MAX    2048
+#define REPLY_MAX   1024
 
 RING_BUF_DECLARE(rx_ring, RX_RING_SIZE);
 
@@ -52,7 +56,12 @@ static void cdc_irq(const struct device *dev, void *user_data)
 	}
 }
 
-static void reply(const char *line)
+/*
+ * uart_tx() ends up in cdc_acm_fifo_fill(), which only accepts calls from the
+ * driver work queue and silently drops data from other contexts. uart_poll_out()
+ * is context independent.
+ */
+static void send_line(const char *line)
 {
 	const char *p;
 
@@ -60,15 +69,45 @@ static void reply(const char *line)
 		return;
 	}
 
-	/*
-	 * uart_tx() ends up in cdc_acm_fifo_fill(), which only accepts calls
-	 * from the driver work queue and silently drops data from any other
-	 * context. uart_poll_out() is context independent.
-	 */
 	for (p = line; *p != '\0'; p++) {
 		uart_poll_out(cdc, (unsigned char)*p);
 	}
 	uart_poll_out(cdc, (unsigned char)'\n');
+}
+
+static void send_info(void)
+{
+	char out[192];
+
+	snprintf(out, sizeof(out),
+		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.2.0\","
+		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
+		 "\"slot\":%u,\"caps\":[\"hid\",\"usb\",\"cdc\",\"cfg\"]}",
+		 hid_err == 0 ? 1 : 0, hid_err, g_cfg.active_slot);
+	send_line(out);
+}
+
+static void send_cfg(void)
+{
+	char body[REPLY_MAX - 96];
+	char out[REPLY_MAX];
+
+	if (cfg_to_json(&g_cfg, body, sizeof(body)) < 0) {
+		send_line("{\"ok\":false,\"err\":\"cfg_too_big\"}");
+		return;
+	}
+
+	snprintf(out, sizeof(out), "{\"ok\":true,\"crc\":\"%08x\",\"cfg\":%s}",
+		 (unsigned int)cfg_crc(&g_cfg), body);
+	send_line(out);
+}
+
+static void send_err(const char *code)
+{
+	char out[96];
+
+	snprintf(out, sizeof(out), "{\"ok\":false,\"err\":\"%s\"}", code);
+	send_line(out);
 }
 
 static void handle_line(char *line)
@@ -80,23 +119,62 @@ static void handle_line(char *line)
 	dtr = true;
 
 	if (strstr(line, "\"hello\"") != NULL || strstr(line, "\"info\"") != NULL) {
-		char out[160];
+		send_info();
+		return;
+	}
 
-		snprintf(out, sizeof(out),
-			 "{\"ok\":true,\"proto\":1,\"fw\":\"0.1.0\","
-			 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
-			 "\"caps\":[\"hid\",\"usb\",\"cdc\"]}",
-			 hid_err == 0 ? 1 : 0, hid_err);
-		reply(out);
-	} else if (strstr(line, "\"ping\"") != NULL) {
+	if (strstr(line, "\"ping\"") != NULL) {
 		char out[64];
 
 		snprintf(out, sizeof(out), "{\"ok\":true,\"t\":%u}",
 			 (unsigned int)k_uptime_get_32());
-		reply(out);
-	} else {
-		reply("{\"ok\":false,\"err\":\"bad_cmd\"}");
+		send_line(out);
+		return;
 	}
+
+	if (strstr(line, "\"get_cfg\"") != NULL) {
+		send_cfg();
+		return;
+	}
+
+	if (strstr(line, "\"reset_cfg\"") != NULL) {
+		cfg_defaults(&g_cfg);
+		if (store_save(&g_cfg) != 0) {
+			send_err("flash");
+			return;
+		}
+		send_cfg();
+		return;
+	}
+
+	if (strstr(line, "\"test\"") != NULL) {
+		actions_tap(&g_cfg.press);
+		send_line("{\"ok\":true}");
+		return;
+	}
+
+	if (strstr(line, "\"set_cfg\"") != NULL) {
+		config_t tmp;
+		const char *err = "bad";
+		int rc;
+
+		if (!cfg_from_json(line, &tmp, &err)) {
+			send_err(err);
+			return;
+		}
+
+		rc = store_save(&tmp);
+		if (rc != 0) {
+			send_err("flash");
+			return;
+		}
+
+		g_cfg = tmp;
+		send_cfg();
+		return;
+	}
+
+	send_err("bad_cmd");
 }
 
 static void proto_thread(void *a, void *b, void *c)
@@ -127,8 +205,8 @@ static void proto_thread(void *a, void *b, void *c)
 		if (pos < sizeof(line) - 1) {
 			line[pos++] = (char)ch;
 		} else {
-			pos = 0; /* drop overlong line */
-			reply("{\"ok\":false,\"err\":\"line_too_long\"}");
+			pos = 0;
+			send_err("line_too_long");
 		}
 	}
 }
@@ -137,14 +215,11 @@ void proto_event_pedal(bool is_pressed)
 {
 	char out[96];
 
-	if (!dtr) {
-		return;
-	}
-
 	snprintf(out, sizeof(out),
-		 "{\"ev\":\"pedal\",\"state\":%d,\"t\":%u,\"slot\":0}",
-		 is_pressed ? 1 : 0, (unsigned int)k_uptime_get_32());
-	reply(out);
+		 "{\"ev\":\"pedal\",\"state\":%d,\"t\":%u,\"slot\":%u}",
+		 is_pressed ? 1 : 0, (unsigned int)k_uptime_get_32(),
+		 g_cfg.active_slot);
+	send_line(out);
 }
 
 int proto_init(void)

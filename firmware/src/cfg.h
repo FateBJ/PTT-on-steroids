@@ -1,0 +1,69 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef PTT_CFG_H_
+#define PTT_CFG_H_
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define CFG_MAGIC   0x5045444CU /* "PEDL" */
+#define CFG_VERSION 1U
+#define CFG_MAX_SLOTS 3
+
+enum action_type {
+	ACTION_NONE = 0,
+	ACTION_KEY = 1,
+	ACTION_CONSUMER = 2,
+	ACTION_MOUSE = 3,
+};
+
+typedef struct {
+	uint8_t type;
+	uint8_t flags;   /* bit 0: toggle (reserved) */
+	uint8_t mods;
+	uint8_t usage;   /* keyboard usage */
+	uint8_t button;  /* mouse button 1..5 */
+	uint8_t reserved;
+	uint16_t param;  /* consumer usage */
+} action_t;
+
+typedef struct {
+	char name[12];
+	uint8_t color;
+	uint8_t reserved[3];
+} slot_t;
+
+typedef struct {
+	uint32_t magic;
+	uint16_t version;
+	uint16_t size;
+	uint32_t seq;
+	uint32_t crc;
+
+	char name[24];
+	uint16_t debounce_ms;
+	uint8_t brightness;
+	uint8_t slot_count;
+	uint32_t max_hold_ms;
+	uint32_t sleep_after_s;
+	uint8_t active_slot;
+	uint8_t reserved[3];
+
+	slot_t slots[CFG_MAX_SLOTS];
+	action_t press;
+	action_t release;
+} config_t;
+
+extern config_t g_cfg;
+
+void cfg_defaults(config_t *cfg);
+bool cfg_validate(const config_t *cfg, const char **err);
+uint32_t cfg_crc(const config_t *cfg);
+
+int cfg_to_json(const config_t *cfg, char *buf, size_t len);
+bool cfg_from_json(const char *json, config_t *cfg, const char **err);
+
+#endif /* PTT_CFG_H_ */

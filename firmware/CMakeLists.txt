@@ -10,4 +10,7 @@ target_sources(app PRIVATE
   src/hid.c
   src/pedal.c
   src/proto.c
+  src/cfg.c
+  src/store.c
+  src/actions.c
 )

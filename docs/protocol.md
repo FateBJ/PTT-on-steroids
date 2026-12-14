@@ -35,7 +35,7 @@ commands except `hello` and `info`.
 | `reset_cfg` | — | `{"ok":true}` |
 | `select_slot` | `slot` 0..2 | `{"ok":true,"slot":1}` |
 | `clear_bond` | `slot` 0..2 | `{"ok":true}` |
-| `test_action` | `action` | `{"ok":true}` — plays an action without the pedal |
+| `test` | — | `{"ok":true}` — taps the configured press action |
 | `log` | `on` bool | `{"ok":true}` — enables event stream |
 | `ping` | — | `{"ok":true,"t":<device ms>}` |
 | `dfu` | — | `{"ok":true}` then reboots into the UF2 bootloader |
@@ -53,6 +53,40 @@ Events are sent only after `log` is enabled, and always start with `"ev"`.
 | `error` | `err`, `msg` |
 
 ## Errors
+
+## Configuration object
+
+`get_cfg` and `set_cfg` carry the configuration as a JSON object. `set_cfg`
+accepts the configuration fields at the top level next to `"cmd"`; unknown
+keys are ignored. Missing keys keep their default values.
+
+```json
+{
+  "schema": 1,
+  "name": "PTT Pedal",
+  "debounce_ms": 8,
+  "max_hold_ms": 180000,
+  "sleep_after_s": 0,
+  "brightness": 128,
+  "slot": 0,
+  "slots": [
+    {"name": "PC 1", "color": 1},
+    {"name": "PC 2", "color": 2},
+    {"name": "PC 3", "color": 3}
+  ],
+  "press": {"type": "key", "usage": 104, "mods": 0},
+  "release": {"type": "none"}
+}
+```
+
+Key usages and modifiers are HID codes, not names: the host application owns
+the human readable mapping. `usage` for `key` is a HID keyboard usage
+(`104` is F13), `mods` is the HID modifier bitmask, `consumer` uses the 16-bit
+consumer page usage, `mouse` takes a button number from 1 to 5.
+
+Action types: `none`, `key`, `consumer`, `mouse`. On release the action that
+was pressed is released first, then the `release` action is tapped, so a
+`release` action can be used for a short confirmation beep or an extra click.
 
 | Code | Meaning |
 |---|---|
