@@ -10,6 +10,9 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/reboot.h>
+
+#include <nrf.h>
 #include <zephyr/sys/ring_buffer.h>
 
 #include "actions.h"
@@ -145,6 +148,21 @@ static void handle_line(char *line)
 			return;
 		}
 		send_cfg();
+		return;
+	}
+
+	if (strstr(line, "\"dfu\"") != NULL) {
+		send_line("{\"ok\":true}");
+		k_msleep(50);
+		NRF_POWER->GPREGRET = 0x57U;
+		sys_reboot(SYS_REBOOT_COLD);
+		return;
+	}
+
+	if (strstr(line, "\"reboot\"") != NULL) {
+		send_line("{\"ok\":true}");
+		k_msleep(50);
+		sys_reboot(SYS_REBOOT_COLD);
 		return;
 	}
 
