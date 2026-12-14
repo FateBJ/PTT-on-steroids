@@ -234,8 +234,12 @@ static void handle_line(char *line)
 		int n = 0;
 
 		n += snprintf(out + n, sizeof(out) - (size_t)n,
-			      "{\"ok\":true,\"active\":%u,\"peers\":[",
-			      hosts_active());
+			      "{\"ok\":true,\"active\":%u,\"conn\":[%d,%d,%d],"
+			      "\"peers\":[",
+			      hosts_active(),
+			      ble_slot_connected(0) ? 1 : 0,
+			      ble_slot_connected(1) ? 1 : 0,
+			      ble_slot_connected(2) ? 1 : 0);
 		for (int i = 0; i < PTT_HOST_COUNT; i++) {
 			bt_addr_le_t a;
 			char text[BT_ADDR_LE_STR_LEN] = "";

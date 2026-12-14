@@ -503,6 +503,11 @@ impl eframe::App for App {
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
+                let conns = hosts
+                    .get("conn")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
                 let mut action: Option<(u8, bool)> = None;
 
                 for i in 0..3usize {
@@ -511,10 +516,35 @@ impl eframe::App for App {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_string();
+                    let connected = conns
+                        .get(i)
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        == 1;
+                    let slot_name = self
+                        .cfg
+                        .base
+                        .get("slots")
+                        .and_then(|slots| slots.get(i))
+                        .and_then(|slot| slot.get("name"))
+                        .and_then(Value::as_str)
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| {
+                            format!("{} {}", tr(self.lang, "Слот", "Slot"), i + 1)
+                        });
 
                     ui.horizontal(|ui| {
-                        ui.label(if i == active { "●" } else { "○" });
-                        ui.label(format!("{} {}", tr(self.lang, "Слот", "Slot"), i + 1));
+                        let marker = if connected { "●" } else { "○" };
+                        let color = if connected {
+                            egui::Color32::from_rgb(90, 200, 90)
+                        } else if i == active {
+                            egui::Color32::from_rgb(220, 180, 70)
+                        } else {
+                            egui::Color32::GRAY
+                        };
+                        ui.colored_label(color, marker);
+                        ui.label(slot_name);
                         if peer.is_empty() {
                             ui.weak(tr(self.lang, "не спарен", "not paired"));
                         } else {

@@ -321,6 +321,11 @@ bool ble_connected(void)
 	return conns[hosts_active()] != NULL;
 }
 
+bool ble_slot_connected(uint8_t slot)
+{
+	return slot < PTT_HOST_COUNT && conns[slot] != NULL;
+}
+
 int ble_hid_report(uint8_t report_id, const uint8_t *data, size_t len)
 {
 	struct bt_conn *conn = conns[hosts_active()];
