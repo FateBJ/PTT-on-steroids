@@ -85,6 +85,14 @@ Paste the `macros` array into the GUI's JSON editor and press Apply, or edit
 `cfg.json` and use `pedalctl set`. Step types: `key`, `mouse`, `move`,
 `wheel`, `delay`.
 
+## When a host does not connect despite pairing
+
+Usually the host still holds an old key. Remove `PTT Pedal` in the Bluetooth
+settings (Windows) or Forget it (Android/Linux), then pair again. If that does
+not help, the `{"cmd":"new_id"}` command clears all bonds and the IRK and
+reboots the pedal: it returns as a new device and every host has to be paired
+again.
+
 ## Troubleshooting
 
 - `Permission denied` on Linux: the serial group is not active in the current
