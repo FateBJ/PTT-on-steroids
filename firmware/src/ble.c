@@ -19,6 +19,8 @@
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/uuid.h>
 
+#include <host/keys.h>
+
 #include "hid_report_desc.h"
 #include "hosts.h"
 #include "proto.h"
@@ -266,9 +268,17 @@ int ble_adv_error(void)
 	return (int)atomic_get(&adv_err);
 }
 
+static void peer_identity(const bt_addr_le_t *addr, bt_addr_le_t *out)
+{
+	struct bt_keys *keys = bt_keys_find_irk(BT_ID_DEFAULT, addr);
+
+	*out = (keys != NULL) ? keys->addr : *addr;
+}
+
 static void connected(struct bt_conn *conn, uint8_t err)
 {
 	const bt_addr_le_t *dst;
+	bt_addr_le_t id;
 	int slot;
 
 	if (err) {
@@ -276,7 +286,8 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	}
 
 	dst = bt_conn_get_dst(conn);
-	slot = hosts_slot_for(dst);
+	peer_identity(dst, &id);
+	slot = hosts_slot_for(&id);
 
 	if (slot >= 0 &&
 	    (hosts_pairing_active() || !hosts_peer_valid(hosts_active())) &&
@@ -297,7 +308,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
 						 BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 			return;
 		}
-		hosts_assign((uint8_t)slot, dst);
+		hosts_assign((uint8_t)slot, &id);
 	}
 
 	if (conns[slot] != NULL) {
@@ -340,6 +351,20 @@ static void security_changed(struct bt_conn *conn, bt_security_t level,
 	if (err == BT_SECURITY_ERR_AUTH_FAIL ||
 	    err == BT_SECURITY_ERR_PIN_OR_KEY_MISSING) {
 		(void)bt_unpair(BT_ID_DEFAULT, NULL);
+		return;
+	}
+
+	if (err == BT_SECURITY_ERR_SUCCESS) {
+		bt_addr_le_t id;
+
+		/* Store the stable identity, not the resolvable private address. */
+		peer_identity(bt_conn_get_dst(conn), &id);
+		for (int i = 0; i < PTT_HOST_COUNT; i++) {
+			if (conns[i] == conn) {
+				hosts_assign((uint8_t)i, &id);
+				break;
+			}
+		}
 	}
 }
 

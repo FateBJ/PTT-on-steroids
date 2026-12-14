@@ -12,6 +12,7 @@
 
 #include "ble.h"
 #include "hid_report_desc.h"
+#include "hosts.h"
 
 static const struct device *const hid_dev = DEVICE_DT_GET_ONE(zephyr_hid_device);
 static atomic_t hid_active;
@@ -61,8 +62,16 @@ static int hid_send(uint8_t report_id, const uint8_t *data, size_t len)
 	uint8_t buf[16] __aligned(4);
 	int rc;
 
+	bool ble_up = ble_connected();
+	bool slot_has_peer = hosts_peer_valid(hosts_active());
+	bool use_ble = (hid_tx == HID_TX_BLE) ||
+		       (hid_tx == HID_TX_AUTO && (ble_up || slot_has_peer));
 	bool use_usb = (hid_tx == HID_TX_USB) ||
-		       (hid_tx == HID_TX_AUTO && hid_ready());
+		       (hid_tx == HID_TX_AUTO && !use_ble && hid_ready());
+
+	if (use_ble) {
+		return ble_hid_report(report_id, data, len);
+	}
 
 	if (use_usb && hid_ready()) {
 		if (len + 1U > sizeof(buf)) {
