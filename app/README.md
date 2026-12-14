@@ -23,9 +23,17 @@ pedalctl info
 pedalctl get > cfg.json
 pedalctl set cfg.json
 pedalctl test
+pedalctl slot 0..2
+pedalctl pair 0..2
+pedalctl unpair 0..2
+pedalctl transport auto|usb|ble
 pedalctl monitor
 pedalctl dfu
 ```
+
+`pedal-gui` is the desktop configurator: device selection, press/release
+action editor, host slots with select/pair buttons, macros JSON editor,
+RU/EN and dark/light themes.
 
 ## Serial port permissions (Linux)
 

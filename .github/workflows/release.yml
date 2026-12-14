@@ -1,0 +1,77 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build UF2
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e ZEPHYR_SDK_INSTALL_DIR=/opt/toolchains/zephyr-sdk-0.17.0-rc1 \
+            --entrypoint /bin/bash \
+            ghcr.io/zephyrproject-rtos/ci:v0.27.0 -lc '
+              west init -l firmware &&
+              west update --narrow -o=--depth=1 &&
+              pip3 install --quiet -r zephyr/scripts/requirements-base.txt &&
+              west build -b promicro_nrf52840/nrf52840/uf2 firmware -d build
+            '
+      - name: Rename
+        run: cp build/zephyr/zephyr.uf2 ptt-pedal.uf2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: ptt-pedal.uf2
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev \
+            libxi-dev libgl1-mesa-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --manifest-path app/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.os }}
+          path: |
+            app/target/release/pedalctl
+            app/target/release/pedalctl.exe
+            app/target/release/pedal-gui
+            app/target/release/pedal-gui.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [firmware, app]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --generate-notes \
+            artifacts/firmware/ptt-pedal.uf2 \
+            artifacts/app-ubuntu-latest/pedalctl \
+            artifacts/app-ubuntu-latest/pedal-gui \
+            artifacts/app-windows-latest/pedalctl.exe \
+            artifacts/app-windows-latest/pedal-gui.exe

@@ -53,7 +53,7 @@ docker run --rm -v "$PWD:/work" -w /work ghcr.io/zephyrproject-rtos/ci \
   west build -b promicro_nrf52840/nrf52840/uf2 firmware -d build
 ```
 
-Configurator:
+Configurator (Linux example, Windows binaries are built by CI):
 
 ```
 cargo build --release --manifest-path app/Cargo.toml
