@@ -18,8 +18,8 @@
 #include "usb.h"
 
 #define RX_RING_SIZE 4096
-#define LINE_MAX    2048
-#define REPLY_MAX   1024
+#define LINE_MAX    1024
+#define REPLY_MAX   768
 
 RING_BUF_DECLARE(rx_ring, RX_RING_SIZE);
 
@@ -89,7 +89,7 @@ static void send_info(void)
 
 static void send_cfg(void)
 {
-	char body[REPLY_MAX - 96];
+	char body[REPLY_MAX - 160];
 	char out[REPLY_MAX];
 
 	if (cfg_to_json(&g_cfg, body, sizeof(body)) < 0) {
@@ -237,4 +237,4 @@ int proto_init(void)
 	return 0;
 }
 
-K_THREAD_DEFINE(proto_thread_id, 4096, proto_thread, NULL, NULL, NULL, 7, 0, 0);
+K_THREAD_DEFINE(proto_thread_id, 8192, proto_thread, NULL, NULL, NULL, 7, 0, 0);
