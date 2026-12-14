@@ -279,8 +279,9 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	slot = hosts_slot_for(dst);
 
 	if (slot >= 0 &&
-	    (hosts_pairing_active() || !hosts_peer_valid(hosts_active()))) {
-		/* Pairing mode: wait for a new host, ignore known ones. */
+	    (hosts_pairing_active() || !hosts_peer_valid(hosts_active())) &&
+	    slot != (int)hosts_active()) {
+		/* Pairing mode: wait for the active slot's host, ignore others. */
 		(void)bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 		return;
 	}

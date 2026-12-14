@@ -158,8 +158,14 @@ void hosts_next(void)
 
 void hosts_clear(uint8_t slot)
 {
+	bt_addr_le_t peer;
+
 	if (slot >= PTT_HOST_COUNT) {
 		return;
+	}
+
+	if (hosts_peer(slot, &peer)) {
+		ble_unpair_peer(&peer);
 	}
 
 	state.valid[slot] = 0;
@@ -174,14 +180,6 @@ void hosts_pair(uint8_t slot)
 	}
 
 	ble_disconnect_all();
-
-	bt_addr_le_t peer;
-
-	if (hosts_peer(slot, &peer)) {
-		ble_unpair_peer(&peer);
-	}
-
-	hosts_clear(slot);
 	hosts_select(slot);
 	pairing = true;
 	ble_refresh();
