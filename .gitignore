@@ -1,0 +1,21 @@
+# Firmware
+build/
+*.uf2
+*.bin
+*.hex
+*.elf
+*.map
+
+# Rust
+target/
+Cargo.lock.bak
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Local
+.env
+*.local
