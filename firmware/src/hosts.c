@@ -158,15 +158,16 @@ void hosts_next(void)
 
 void hosts_clear(uint8_t slot)
 {
-	bt_addr_le_t peer;
-
 	if (slot >= PTT_HOST_COUNT) {
 		return;
 	}
 
-	if (hosts_peer(slot, &peer)) {
-		ble_unpair_peer(&peer);
-	}
+	/*
+	 * The peer may be addressed by a resolvable private address, so a
+	 * targeted bt_unpair() can miss the stored bond. Clear every bond;
+	 * the other slots have to be paired again, but no stale key survives.
+	 */
+	ble_unpair_all();
 
 	state.valid[slot] = 0;
 	memset(state.peers[slot], 0, sizeof(state.peers[slot]));

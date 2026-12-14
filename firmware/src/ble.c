@@ -339,7 +339,7 @@ static void security_changed(struct bt_conn *conn, bt_security_t level,
 	/* The host may have forgotten the bond while ours is still stored. */
 	if (err == BT_SECURITY_ERR_AUTH_FAIL ||
 	    err == BT_SECURITY_ERR_PIN_OR_KEY_MISSING) {
-		(void)bt_unpair(BT_ID_DEFAULT, bt_conn_get_dst(conn));
+		(void)bt_unpair(BT_ID_DEFAULT, NULL);
 	}
 }
 
