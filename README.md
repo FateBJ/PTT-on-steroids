@@ -4,6 +4,8 @@ Wireless push-to-talk foot pedal for voice chats — TeamSpeak, Discord, Mumble,
 
 The pedal presents itself to the host as a real HID keyboard and mouse. The operating system sees an ordinary Bluetooth or USB input device, so it works everywhere: in any chat client, in games, in virtual machines, and on Wayland desktops where global hotkeys are unreliable. No drivers, no admin rights, no background agents on the target machine.
 
+![Configurator](docs/images/gui.png)
+
 ## Features
 
 - **BLE HID**: keyboard, mouse and consumer control in one connection
