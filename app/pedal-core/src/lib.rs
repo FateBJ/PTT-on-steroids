@@ -200,6 +200,10 @@ impl Pedal {
         self.request(&json!({"cmd": "transport", "value": value}))
     }
 
+    pub fn hosts(&mut self) -> Result<Value> {
+        self.request(&json!({"cmd": "hosts"}))
+    }
+
     pub fn select_slot(&mut self, slot: u8) -> Result<Value> {
         self.request(&json!({"cmd": "select_slot", "slot": slot}))
     }

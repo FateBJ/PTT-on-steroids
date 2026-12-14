@@ -175,6 +175,7 @@ struct App {
     ports: Vec<String>,
     port: String,
     info: Option<Value>,
+    hosts: Option<Value>,
     cfg: CfgForm,
     status: String,
     log: Vec<String>,
@@ -192,6 +193,7 @@ impl App {
             ports,
             port,
             info: None,
+            hosts: None,
             cfg: CfgForm::default(),
             status: String::new(),
             log: Vec::new(),
@@ -224,6 +226,7 @@ impl App {
                     self.status = "connected".into();
                     self.log("connected");
                     self.load_cfg();
+                    self.refresh_hosts();
                 }
                 Err(err) => self.fail("info", err),
             },
@@ -236,6 +239,17 @@ impl App {
         self.info = None;
         self.status = "disconnected".into();
         self.log("disconnected");
+    }
+
+    fn refresh_hosts(&mut self) {
+        let Some(pedal) = self.pedal.as_mut() else {
+            return;
+        };
+
+        match pedal.hosts() {
+            Ok(value) => self.hosts = Some(value),
+            Err(err) => self.fail("hosts", err),
+        }
     }
 
     fn load_cfg(&mut self) {
@@ -436,6 +450,72 @@ impl eframe::App for App {
                             }
                         }
                     });
+            }
+
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label(tr(self.lang, "Хосты", "Hosts"));
+                if ui.button(tr(self.lang, "Обновить", "Refresh")).clicked() {
+                    self.refresh_hosts();
+                }
+            });
+
+            if let Some(hosts) = self.hosts.clone() {
+                let active = hosts.get("active").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let peers = hosts
+                    .get("peers")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut action: Option<(u8, bool)> = None;
+
+                for i in 0..3usize {
+                    let peer = peers
+                        .get(i)
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+
+                    ui.horizontal(|ui| {
+                        ui.label(if i == active { "●" } else { "○" });
+                        ui.label(format!("{} {}", tr(self.lang, "Слот", "Slot"), i + 1));
+                        if peer.is_empty() {
+                            ui.weak(tr(self.lang, "не спарен", "not paired"));
+                        } else {
+                            ui.monospace(&peer);
+                        }
+                        if ui.button(tr(self.lang, "Выбрать", "Select")).clicked() {
+                            action = Some((i as u8, false));
+                        }
+                        if ui.button(tr(self.lang, "Спарить", "Pair")).clicked() {
+                            action = Some((i as u8, true));
+                        }
+                    });
+                }
+
+                if let Some((slot, pair)) = action {
+                    let result = match self.pedal.as_mut() {
+                        Some(pedal) => {
+                            if pair {
+                                pedal.pair_slot(slot)
+                            } else {
+                                pedal.select_slot(slot)
+                            }
+                        }
+                        None => Ok(Value::Null),
+                    };
+
+                    match result {
+                        Ok(_) => {
+                            self.log(format!(
+                                "slot {slot}: {}",
+                                if pair { "pairing" } else { "selected" }
+                            ));
+                            self.refresh_hosts();
+                        }
+                        Err(err) => self.fail("slot", err),
+                    }
+                }
             }
 
             ui.separator();

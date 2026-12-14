@@ -15,7 +15,7 @@
 #define JSMN_PARENT_LINKS
 #include "jsmn.h"
 
-#define CFG_TOKENS 128
+#define CFG_TOKENS 768
 
 config_t g_cfg;
 
@@ -55,6 +55,7 @@ void cfg_defaults(config_t *cfg)
 	cfg->press.usage = 0x68; /* F13 */
 
 	action_none(&cfg->release);
+	cfg->macro_count = 0;
 }
 
 bool cfg_validate(const config_t *cfg, const char **err)
@@ -106,9 +107,57 @@ bool cfg_validate(const config_t *cfg, const char **err)
 				return false;
 			}
 			break;
+		case ACTION_MACRO:
+			if (a->param >= cfg->macro_count) {
+				*err = "macro_id";
+				return false;
+			}
+			break;
 		default:
 			*err = "action_type";
 			return false;
+		}
+	}
+
+	if (cfg->macro_count > CFG_MAX_MACROS) {
+		*err = "macro_count";
+		return false;
+	}
+
+	for (int i = 0; i < cfg->macro_count; i++) {
+		const macro_t *m = &cfg->macros[i];
+
+		if (m->step_count > CFG_MAX_STEPS) {
+			*err = "macro_steps";
+			return false;
+		}
+
+		for (int j = 0; j < m->step_count; j++) {
+			const macro_step_t *st = &m->steps[j];
+			int dx = (int16_t)st->param;
+			int dy = (int16_t)st->param2;
+
+			switch (st->op) {
+			case MACRO_OP_KEY:
+			case MACRO_OP_WHEEL:
+			case MACRO_OP_DELAY:
+				break;
+			case MACRO_OP_MOUSE:
+				if (st->usage < 1 || st->usage > 5) {
+					*err = "macro_button";
+					return false;
+				}
+				break;
+			case MACRO_OP_MOVE:
+				if (dx < -127 || dx > 127 || dy < -127 || dy > 127) {
+					*err = "macro_move";
+					return false;
+				}
+				break;
+			default:
+				*err = "macro_op";
+				return false;
+			}
 		}
 	}
 
@@ -157,6 +206,9 @@ static int action_to_json(const action_t *a, char *buf, size_t len, int off)
 	case ACTION_MOUSE:
 		return append(buf, len, off,
 			      "{\"type\":\"mouse\",\"button\":%u}", a->button);
+	case ACTION_MACRO:
+		return append(buf, len, off,
+			      "{\"type\":\"macro\",\"id\":%u}", a->param);
 	default:
 		return append(buf, len, off, "{\"type\":\"none\"}");
 	}
@@ -197,6 +249,75 @@ int cfg_to_json(const config_t *cfg, char *buf, size_t len)
 		return -1;
 	}
 	off = action_to_json(&cfg->release, buf, len, off);
+	if (off < 0) {
+		return -1;
+	}
+
+	off = append(buf, len, off, ",\"macros\":[");
+	if (off < 0) {
+		return -1;
+	}
+
+	for (int i = 0; i < cfg->macro_count; i++) {
+		const macro_t *m = &cfg->macros[i];
+
+		off = append(buf, len, off, "%s{\"steps\":[", i == 0 ? "" : ",");
+		if (off < 0) {
+			return -1;
+		}
+
+		for (int j = 0; j < m->step_count; j++) {
+			const macro_step_t *st = &m->steps[j];
+			int dx = (int16_t)st->param;
+			int dy = (int16_t)st->param2;
+
+			switch (st->op) {
+			case MACRO_OP_KEY:
+				off = append(buf, len, off,
+					     "%s{\"op\":\"key\",\"down\":%u,"
+					     "\"usage\":%u,\"mods\":%u}",
+					     j == 0 ? "" : ",", st->flags & 1U,
+					     st->usage, st->mods);
+				break;
+			case MACRO_OP_MOUSE:
+				off = append(buf, len, off,
+					     "%s{\"op\":\"mouse\",\"down\":%u,"
+					     "\"button\":%u}",
+					     j == 0 ? "" : ",", st->flags & 1U,
+					     st->usage);
+				break;
+			case MACRO_OP_MOVE:
+				off = append(buf, len, off,
+					     "%s{\"op\":\"move\",\"dx\":%d,"
+					     "\"dy\":%d}",
+					     j == 0 ? "" : ",", dx, dy);
+				break;
+			case MACRO_OP_WHEEL:
+				off = append(buf, len, off,
+					     "%s{\"op\":\"wheel\",\"delta\":%d}",
+					     j == 0 ? "" : ",", dx);
+				break;
+			case MACRO_OP_DELAY:
+				off = append(buf, len, off,
+					     "%s{\"op\":\"delay\",\"ms\":%u}",
+					     j == 0 ? "" : ",", st->param);
+				break;
+			default:
+				return -1;
+			}
+
+			if (off < 0) {
+				return -1;
+			}
+		}
+
+		off = append(buf, len, off, "]}");
+		if (off < 0) {
+			return -1;
+		}
+	}
+
+	off = append(buf, len, off, "]");
 	if (off < 0) {
 		return -1;
 	}
@@ -260,6 +381,44 @@ static bool tok_int(const char *js, const jsmntok_t *t, int idx, int *out)
 	return true;
 }
 
+static bool tok_bool(const char *js, const jsmntok_t *t, int idx, int *out)
+{
+	char tmp[8];
+	int n;
+
+	if (idx < 0 || t[idx].type != JSMN_PRIMITIVE) {
+		return false;
+	}
+
+	n = t[idx].end - t[idx].start;
+	if (n <= 0 || (size_t)n >= sizeof(tmp)) {
+		return false;
+	}
+
+	memcpy(tmp, js + t[idx].start, (size_t)n);
+	tmp[n] = '\0';
+
+	if (strcmp(tmp, "true") == 0) {
+		*out = 1;
+		return true;
+	}
+	if (strcmp(tmp, "false") == 0) {
+		*out = 0;
+		return true;
+	}
+
+	char *end;
+	long v = strtol(tmp, &end, 10);
+
+	if (*end != '\0') {
+		return false;
+	}
+
+	*out = (int)v;
+
+	return true;
+}
+
 static bool tok_str(const char *js, const jsmntok_t *t, int idx, char *out,
 		    size_t len)
 {
@@ -278,6 +437,110 @@ static bool tok_str(const char *js, const jsmntok_t *t, int idx, char *out,
 	out[n] = '\0';
 
 	return true;
+}
+
+static bool parse_step(const char *js, const jsmntok_t *t, int count, int idx,
+		       macro_step_t *st, const char **err)
+{
+	char op[12];
+	int v;
+	int dx;
+	int dy;
+
+	memset(st, 0, sizeof(*st));
+
+	if (!tok_str(js, t, find_key(js, t, count, idx, "op"), op, sizeof(op))) {
+		*err = "macro_op";
+		return false;
+	}
+
+	if (strcmp(op, "key") == 0) {
+		st->op = MACRO_OP_KEY;
+		if (!tok_bool(js, t, find_key(js, t, count, idx, "down"), &v)) {
+			*err = "macro_down";
+			return false;
+		}
+		st->flags = v ? 1U : 0U;
+		if (!tok_int(js, t, find_key(js, t, count, idx, "usage"), &v) ||
+		    v < 0 || v > 255) {
+			*err = "macro_usage";
+			return false;
+		}
+		st->usage = (uint8_t)v;
+		if (find_key(js, t, count, idx, "mods") >= 0) {
+			if (!tok_int(js, t, find_key(js, t, count, idx, "mods"), &v) ||
+			    v < 0 || v > 255) {
+				*err = "macro_mods";
+				return false;
+			}
+			st->mods = (uint8_t)v;
+		}
+		return true;
+	}
+
+	if (strcmp(op, "mouse") == 0) {
+		st->op = MACRO_OP_MOUSE;
+		if (!tok_bool(js, t, find_key(js, t, count, idx, "down"), &v)) {
+			*err = "macro_down";
+			return false;
+		}
+		st->flags = v ? 1U : 0U;
+		if (!tok_int(js, t, find_key(js, t, count, idx, "button"), &v) ||
+		    v < 1 || v > 5) {
+			*err = "macro_button";
+			return false;
+		}
+		st->usage = (uint8_t)v;
+		return true;
+	}
+
+	if (strcmp(op, "move") == 0) {
+		st->op = MACRO_OP_MOVE;
+		dx = 0;
+		dy = 0;
+		if (find_key(js, t, count, idx, "dx") >= 0 &&
+		    !tok_int(js, t, find_key(js, t, count, idx, "dx"), &dx)) {
+			*err = "macro_move";
+			return false;
+		}
+		if (find_key(js, t, count, idx, "dy") >= 0 &&
+		    !tok_int(js, t, find_key(js, t, count, idx, "dy"), &dy)) {
+			*err = "macro_move";
+			return false;
+		}
+		if (dx < -127 || dx > 127 || dy < -127 || dy > 127) {
+			*err = "macro_move";
+			return false;
+		}
+		st->param = (uint16_t)(int16_t)dx;
+		st->param2 = (uint16_t)(int16_t)dy;
+		return true;
+	}
+
+	if (strcmp(op, "wheel") == 0) {
+		st->op = MACRO_OP_WHEEL;
+		if (!tok_int(js, t, find_key(js, t, count, idx, "delta"), &v) ||
+		    v < -127 || v > 127) {
+			*err = "macro_wheel";
+			return false;
+		}
+		st->param = (uint16_t)(int16_t)v;
+		return true;
+	}
+
+	if (strcmp(op, "delay") == 0) {
+		st->op = MACRO_OP_DELAY;
+		if (!tok_int(js, t, find_key(js, t, count, idx, "ms"), &v) ||
+		    v < 0 || v > 60000) {
+			*err = "macro_delay";
+			return false;
+		}
+		st->param = (uint16_t)v;
+		return true;
+	}
+
+	*err = "macro_op";
+	return false;
 }
 
 static bool parse_action(const char *js, const jsmntok_t *t, int count, int idx,
@@ -343,6 +606,17 @@ static bool parse_action(const char *js, const jsmntok_t *t, int count, int idx,
 			return false;
 		}
 		a->button = (uint8_t)v;
+		return true;
+	}
+
+	if (strcmp(type, "macro") == 0) {
+		a->type = ACTION_MACRO;
+		if (!tok_int(js, t, find_key(js, t, count, idx, "id"), &v) ||
+		    v < 0 || v >= CFG_MAX_MACROS) {
+			*err = "macro_id";
+			return false;
+		}
+		a->param = (uint16_t)v;
 		return true;
 	}
 
@@ -473,6 +747,49 @@ bool cfg_from_json(const char *json, config_t *cfg, const char **err)
 		return false;
 	}
 
+	idx = find_key(json, t, count, 0, "macros");
+	if (idx >= 0) {
+		int mi = 0;
+
+		if (t[idx].type != JSMN_ARRAY || t[idx].size > CFG_MAX_MACROS) {
+			*err = "macros";
+			return false;
+		}
+
+		cfg->macro_count = (uint8_t)t[idx].size;
+
+		for (int i = idx + 1; i < count && mi < cfg->macro_count; i++) {
+			int steps;
+			int si = 0;
+
+			if (t[i].parent != idx) {
+				continue;
+			}
+
+			steps = find_key(json, t, count, i, "steps");
+			if (steps < 0 || t[steps].type != JSMN_ARRAY ||
+			    t[steps].size > CFG_MAX_STEPS) {
+				*err = "macro_steps";
+				return false;
+			}
+
+			cfg->macros[mi].step_count = (uint8_t)t[steps].size;
+
+			for (int j = steps + 1;
+			     j < count && si < cfg->macros[mi].step_count; j++) {
+				if (t[j].parent != steps) {
+					continue;
+				}
+				if (!parse_step(json, t, count, j,
+						&cfg->macros[mi].steps[si], err)) {
+					return false;
+				}
+				si++;
+			}
+
+			mi++;
+		}
+	}
 
 	return cfg_validate(cfg, err);
 }

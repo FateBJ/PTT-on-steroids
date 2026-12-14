@@ -21,14 +21,15 @@
 #include "ble.h"
 #include "cfg.h"
 #include "hid.h"
+#include "macro.h"
 #include "hosts.h"
 #include "panel.h"
 #include "store.h"
 #include "usb.h"
 
-#define RX_RING_SIZE 4096
-#define LINE_MAX    1024
-#define REPLY_MAX   768
+#define RX_RING_SIZE 8192
+#define LINE_MAX    4096
+#define REPLY_MAX   4096
 
 RING_BUF_DECLARE(rx_ring, RX_RING_SIZE);
 
@@ -109,7 +110,7 @@ static void send_info(void)
 
 static void send_cfg(void)
 {
-	char body[REPLY_MAX - 160];
+	char body[REPLY_MAX - 192];
 	char out[REPLY_MAX];
 
 	if (cfg_to_json(&g_cfg, body, sizeof(body)) < 0) {
@@ -290,6 +291,29 @@ static void handle_line(char *line)
 		return;
 	}
 
+	if (strstr(line, "\"run_macro\"") != NULL) {
+		const char *p = strstr(line, "\"id\"");
+		char out[64];
+		int id = -1;
+
+		if (p != NULL) {
+			p = strchr(p, ':');
+			if (p != NULL) {
+				id = atoi(p + 1);
+			}
+		}
+
+		if (id < 0 || id >= g_cfg.macro_count) {
+			send_err("macro_id");
+			return;
+		}
+
+		macro_start(&g_cfg.macros[id]);
+		snprintf(out, sizeof(out), "{\"ok\":true,\"id\":%d}", id);
+		send_line(out);
+		return;
+	}
+
 	if (strstr(line, "\"test\"") != NULL) {
 		char out[96];
 
@@ -394,4 +418,4 @@ int proto_init(void)
 	return 0;
 }
 
-K_THREAD_DEFINE(proto_thread_id, 8192, proto_thread, NULL, NULL, NULL, 7, 0, 0);
+K_THREAD_DEFINE(proto_thread_id, 20480, proto_thread, NULL, NULL, NULL, 7, 0, 0);

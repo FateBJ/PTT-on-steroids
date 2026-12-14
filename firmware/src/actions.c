@@ -8,6 +8,7 @@
 #include <zephyr/sys/util.h>
 
 #include "hid.h"
+#include "macro.h"
 
 static const action_t *held;
 
@@ -26,6 +27,13 @@ static void apply(const action_t *a, bool down)
 		break;
 	case ACTION_MOUSE:
 		(void)hid_mouse(down ? BIT(a->button - 1) : 0, 0, 0, 0);
+		break;
+	case ACTION_MACRO:
+		if (down) {
+			macro_start(&g_cfg.macros[a->param]);
+		} else {
+			macro_stop();
+		}
 		break;
 	default:
 		break;
@@ -51,6 +59,11 @@ void actions_release(const action_t *release_action)
 void actions_tap(const action_t *a)
 {
 	if (a == NULL || a->type == ACTION_NONE) {
+		return;
+	}
+
+	if (a->type == ACTION_MACRO) {
+		macro_start(&g_cfg.macros[a->param]);
 		return;
 	}
 

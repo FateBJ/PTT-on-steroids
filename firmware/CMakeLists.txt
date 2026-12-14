@@ -17,4 +17,5 @@ target_sources(app PRIVATE
   src/cfg.c
   src/store.c
   src/actions.c
+  src/macro.c
 )
