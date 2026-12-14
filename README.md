@@ -14,6 +14,12 @@ The pedal presents itself to the host as a real HID keyboard and mouse. The oper
 - **4000 mAh Li-Po**: months of standby with the BLE link kept alive
 - **UF2 updates**: double-reset, copy a file, done
 
+## Download
+
+Prebuilt binaries (`pedalctl`, `pedal-gui` for Windows and Linux) and the
+firmware `ptt-pedal.uf2` are attached to
+[releases](https://github.com/FateBJ/PTT-on-steroids/releases).
+
 ## Hardware
 
 | Part | Notes |
