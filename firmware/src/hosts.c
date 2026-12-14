@@ -155,6 +155,17 @@ void hosts_next(void)
 	hosts_select((uint8_t)((hosts_active() + 1U) % PTT_HOST_COUNT));
 }
 
+void hosts_drop_peer(uint8_t slot)
+{
+	if (slot >= PTT_HOST_COUNT) {
+		return;
+	}
+
+	state.valid[slot] = 0;
+	memset(state.peers[slot], 0, sizeof(state.peers[slot]));
+	schedule_save(K_SECONDS(5));
+}
+
 void hosts_clear(uint8_t slot)
 {
 	if (slot >= PTT_HOST_COUNT) {
@@ -181,6 +192,7 @@ void hosts_pair(uint8_t slot)
 	}
 
 	ble_disconnect_all();
+	hosts_clear(slot);
 	hosts_select(slot);
 	pairing = true;
 	ble_refresh();

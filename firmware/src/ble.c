@@ -289,15 +289,21 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	peer_identity(dst, &id);
 	slot = hosts_slot_for(&id);
 
-	if (slot >= 0 &&
-	    (hosts_pairing_active() || !hosts_peer_valid(hosts_active())) &&
-	    slot != (int)hosts_active()) {
-		/* Pairing mode: wait for the active slot's host, ignore others. */
-		(void)bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-		return;
-	}
+	if (hosts_pairing_active()) {
+		/*
+		 * Pairing mode: the next host that connects becomes the active
+		 * slot's host, even if it was stored in another slot before.
+		 */
+		int old = slot;
 
-	if (slot < 0) {
+		slot = (int)hosts_active();
+		if (old >= 0 && old != slot) {
+			hosts_drop_peer((uint8_t)old);
+		}
+		if (!hosts_peer_valid((uint8_t)slot)) {
+			hosts_assign((uint8_t)slot, &id);
+		}
+	} else if (slot < 0) {
 		/* New host: put it into the active slot, or the first empty one. */
 		slot = hosts_active();
 		if (hosts_peer_valid((uint8_t)slot)) {
