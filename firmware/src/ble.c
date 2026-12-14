@@ -197,35 +197,8 @@ static bool have_peers(void)
 
 static int start_advertising(void)
 {
-	bool general = hosts_pairing_active() || !have_peers() ||
-			       !hosts_peer_valid(hosts_active());
-	struct bt_le_adv_param param = BT_LE_ADV_PARAM_INIT(
-		BT_LE_ADV_OPT_CONN, BT_GAP_ADV_FAST_INT_MIN_1,
-		BT_GAP_ADV_FAST_INT_MAX_1, NULL);
-	int err;
-
-	(void)bt_le_filter_accept_list_clear();
-
-	if (!general) {
-		bool ok = true;
-
-		for (int i = 0; i < PTT_HOST_COUNT; i++) {
-			bt_addr_le_t peer;
-
-			if (hosts_peer((uint8_t)i, &peer) &&
-			    bt_le_filter_accept_list_add(&peer) != 0) {
-				ok = false;
-			}
-		}
-
-		if (ok) {
-			param.options |= BT_LE_ADV_OPT_FILTER_CONN;
-		}
-	}
-
-	err = bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
-
-	return err;
+	return bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad),
+			       sd, ARRAY_SIZE(sd));
 }
 
 static void adv_work_handler(struct k_work *work);
@@ -251,6 +224,16 @@ static void adv_work_handler(struct k_work *work)
 void ble_refresh(void)
 {
 	k_work_reschedule(&adv_work, K_MSEC(100));
+}
+
+void ble_unpair_all(void)
+{
+	(void)bt_unpair(BT_ID_DEFAULT, NULL);
+}
+
+void ble_unpair_peer(const bt_addr_le_t *addr)
+{
+	(void)bt_unpair(BT_ID_DEFAULT, addr);
 }
 
 void ble_disconnect_all(void)
@@ -350,7 +333,8 @@ static void security_changed(struct bt_conn *conn, bt_security_t level,
 	ARG_UNUSED(level);
 
 	/* The host may have forgotten the bond while ours is still stored. */
-	if (err == BT_SECURITY_ERR_AUTH_FAIL) {
+	if (err == BT_SECURITY_ERR_AUTH_FAIL ||
+	    err == BT_SECURITY_ERR_PIN_OR_KEY_MISSING) {
 		(void)bt_unpair(BT_ID_DEFAULT, bt_conn_get_dst(conn));
 	}
 }

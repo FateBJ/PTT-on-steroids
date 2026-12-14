@@ -172,6 +172,13 @@ void hosts_pair(uint8_t slot)
 	}
 
 	ble_disconnect_all();
+
+	bt_addr_le_t peer;
+
+	if (hosts_peer(slot, &peer)) {
+		ble_unpair_peer(&peer);
+	}
+
 	hosts_clear(slot);
 	hosts_select(slot);
 	pairing = true;

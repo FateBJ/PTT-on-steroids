@@ -59,6 +59,10 @@ the new host normally reconnects on its own. During pairing mode the pedal
 disconnects all hosts, advertises openly and ignores known hosts until a new
 one connects.
 
+If the computer was paired to the pedal before, remove the device in its
+Bluetooth settings first (Windows: Remove device, Android: Forget). The pedal
+clears its side of the bond when pairing starts.
+
 ## 5. Macros
 
 A macro is a list of steps, executed by the pedal itself:

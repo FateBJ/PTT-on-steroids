@@ -9,12 +9,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/bluetooth/addr.h>
+
 int ble_init(void);
 int ble_adv_start(void);
 int ble_adv_error(void);
 void ble_refresh(void);
 void ble_disconnect_slot(uint8_t slot);
 void ble_disconnect_all(void);
+void ble_unpair_all(void);
+void ble_unpair_peer(const bt_addr_le_t *addr);
 bool ble_connected(void);
 bool ble_slot_connected(uint8_t slot);
 
