@@ -77,8 +77,8 @@ cargo build --release --manifest-path app/Cargo.toml
   known host gets every report, and USB HID is only a fallback for an empty
   slot. A USB-connected PC therefore does not receive keys meant for another
   slot.
-- One BLE connection at a time. Switching a slot disconnects the current host;
-  the target host normally reconnects by itself.
+- Up to three BLE connections at a time; switching a slot keeps every host
+  connected.
 - A computer that already knows the pedal may reconnect in a loop and keep it
   busy; remove or block the pedal on that computer while pairing another host.
 - BLE behaviour is verified on Linux; Windows binaries are built by CI but the

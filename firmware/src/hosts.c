@@ -146,7 +146,6 @@ void hosts_select(uint8_t slot)
 	pairing = !state.valid[slot];
 	schedule_save(K_MSEC(200));
 
-	ble_disconnect_all();
 	ble_refresh();
 }
 
@@ -191,7 +190,7 @@ void hosts_pair(uint8_t slot)
 		return;
 	}
 
-	ble_disconnect_all();
+	ble_disconnect_slot(slot);
 	hosts_clear(slot);
 	hosts_select(slot);
 	pairing = true;

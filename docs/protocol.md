@@ -58,15 +58,13 @@ with `"ev"`.
 
 ## Host slots
 
-The pedal keeps one BLE connection at a time. Slots are remembered: switching
-the active slot disconnects the current host and advertises for the new one;
-desktop and mobile Bluetooth stacks normally reconnect on their own.
+The pedal keeps up to three BLE connections at the same time. Switching the
+active slot does not disconnect any host; reports go only to the active slot.
 
-The pedal advertises openly whenever it is not connected. To pair a new
-computer, clear a slot with `pair_slot` (or hold the host button for three
-seconds): the pedal disconnects every host, deletes that slot's bond, advertises
-openly and stores the next host that connects in that slot. Known hosts are
-ignored while pairing is active.
+The pedal advertises openly. To pair a new computer, clear a slot with
+`pair_slot` (or hold the host button for three seconds): the pedal disconnects
+that slot's host, deletes its bond, advertises openly and stores the next new
+host that connects in that slot. The other slots keep their connections.
 
 ## Macros
 

@@ -215,7 +215,7 @@ static void adv_work_handler(struct k_work *work)
 
 	(void)bt_le_adv_stop();
 
-	if (!any_conn()) {
+	{
 		int err = start_advertising();
 
 		atomic_set(&adv_err, (err == -EALREADY) ? 0 : err);
@@ -289,20 +289,13 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	peer_identity(dst, &id);
 	slot = hosts_slot_for(&id);
 
-	if (hosts_pairing_active()) {
+	if (hosts_pairing_active() && slot < 0) {
 		/*
-		 * Pairing mode: the next host that connects becomes the active
-		 * slot's host, even if it was stored in another slot before.
+		 * Pairing mode: the next new host becomes the active slot's
+		 * host. Hosts of other slots keep their own connections.
 		 */
-		int old = slot;
-
 		slot = (int)hosts_active();
-		if (old >= 0 && old != slot) {
-			hosts_drop_peer((uint8_t)old);
-		}
-		if (!hosts_peer_valid((uint8_t)slot)) {
-			hosts_assign((uint8_t)slot, &id);
-		}
+		hosts_assign((uint8_t)slot, &id);
 	} else if (slot < 0) {
 		/* New host: put it into the active slot, or the first empty one. */
 		slot = hosts_active();

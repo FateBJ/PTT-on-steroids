@@ -54,10 +54,9 @@ The pedal keeps one BLE connection at a time; slots are remembered. A slot is pa
 The active slot LED is solid when its host is connected, blinks slowly while
 the pedal advertises to a known host, and blinks fast in pairing mode.
 
-Switching a slot disconnects the current host and advertises for the new one;
-the new host normally reconnects on its own. During pairing mode the pedal
-disconnects all hosts, advertises openly and ignores known hosts until a new
-one connects.
+Switching a slot does not disconnect the other hosts; reports go only to
+the active slot. Pairing mode disconnects the target slot's host, advertises
+openly and stores the next new host that connects.
 
 If the computer was paired to the pedal before, remove the device in its
 Bluetooth settings first (Windows: Remove device, Android: Forget). The pedal
