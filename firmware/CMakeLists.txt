@@ -10,6 +10,8 @@ target_sources(app PRIVATE
   src/hid.c
   src/hid_desc.c
   src/ble.c
+  src/hosts.c
+  src/panel.c
   src/pedal.c
   src/proto.c
   src/cfg.c

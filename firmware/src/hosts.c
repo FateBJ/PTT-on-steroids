@@ -1,0 +1,150 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "hosts.h"
+
+#include <string.h>
+
+#include <zephyr/kernel.h>
+#include <zephyr/sys/crc.h>
+
+#include "ble.h"
+#include "cfg.h"
+#include "store.h"
+
+static hosts_store_t state;
+static bool pending;
+
+static uint32_t state_crc(const hosts_store_t *s);
+
+static void save_now(void)
+{
+	state.magic = PTT_HOSTS_MAGIC;
+	state.crc = 0;
+	state.crc = state_crc(&state);
+
+	(void)store_save_hosts(&state, sizeof(state));
+	pending = false;
+}
+
+static void save_work_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	if (pending) {
+		save_now();
+	}
+}
+
+static K_WORK_DELAYABLE_DEFINE(save_work, save_work_handler);
+
+static uint32_t state_crc(const hosts_store_t *s)
+{
+	hosts_store_t tmp = *s;
+
+	tmp.crc = 0;
+
+	return crc32_ieee((const uint8_t *)&tmp, sizeof(tmp));
+}
+
+static void schedule_save(k_timeout_t delay)
+{
+	pending = true;
+	k_work_reschedule(&save_work, delay);
+}
+
+void hosts_flush(void)
+{
+	if (pending) {
+		(void)k_work_cancel_delayable(&save_work);
+		save_now();
+	}
+}
+
+int hosts_init(void)
+{
+	if (store_load_hosts(&state, sizeof(state)) != 0 ||
+	    state.magic != PTT_HOSTS_MAGIC || state.crc != state_crc(&state) ||
+	    state.active >= PTT_HOST_COUNT) {
+		memset(&state, 0, sizeof(state));
+		state.magic = PTT_HOSTS_MAGIC;
+		state.crc = state_crc(&state);
+	}
+
+	g_cfg.active_slot = state.active;
+
+	return 0;
+}
+
+uint8_t hosts_active(void)
+{
+	return state.active < PTT_HOST_COUNT ? state.active : 0;
+}
+
+bool hosts_peer(uint8_t slot, bt_addr_le_t *addr)
+{
+	if (slot >= PTT_HOST_COUNT || !state.valid[slot]) {
+		return false;
+	}
+
+	memcpy(addr, state.peers[slot], sizeof(bt_addr_le_t));
+
+	return true;
+}
+
+void hosts_set_peer(const bt_addr_le_t *addr)
+{
+	uint8_t slot = hosts_active();
+
+	if (state.valid[slot] &&
+	    memcmp(state.peers[slot], addr, sizeof(bt_addr_le_t)) == 0) {
+		return;
+	}
+
+	memcpy(state.peers[slot], addr, sizeof(bt_addr_le_t));
+	state.valid[slot] = 1;
+	schedule_save(K_SECONDS(5));
+}
+
+void hosts_select(uint8_t slot)
+{
+	if (slot >= PTT_HOST_COUNT) {
+		return;
+	}
+
+	state.active = slot;
+	g_cfg.active_slot = slot;
+	schedule_save(K_MSEC(200));
+
+	ble_switch();
+}
+
+void hosts_next(void)
+{
+	hosts_select((uint8_t)((hosts_active() + 1U) % PTT_HOST_COUNT));
+}
+
+void hosts_clear(uint8_t slot)
+{
+	if (slot >= PTT_HOST_COUNT) {
+		return;
+	}
+
+	state.valid[slot] = 0;
+	memset(state.peers[slot], 0, sizeof(state.peers[slot]));
+	schedule_save(K_MSEC(200));
+}
+
+void hosts_pair(uint8_t slot)
+{
+	if (slot >= PTT_HOST_COUNT) {
+		return;
+	}
+
+	state.valid[slot] = 0;
+	memset(state.peers[slot], 0, sizeof(state.peers[slot]));
+	schedule_save(K_MSEC(200));
+
+	hosts_select(slot);
+}

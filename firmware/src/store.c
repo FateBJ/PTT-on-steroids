@@ -12,6 +12,7 @@
 #define STORE_COPY_SIZE 4096U
 #define STORE_OFF_A     0U
 #define STORE_OFF_B     4096U
+#define STORE_OFF_HOSTS 8192U
 
 static const struct flash_area *fa;
 
@@ -43,7 +44,7 @@ static int read_copy(off_t off, config_t *out)
 
 int store_init(void)
 {
-	return flash_area_open(FIXED_PARTITION_ID(storage_partition), &fa);
+	return flash_area_open(FIXED_PARTITION_ID(ptt_partition), &fa);
 }
 
 int store_load(config_t *cfg)
@@ -73,6 +74,31 @@ int store_load(config_t *cfg)
 	*cfg = (a.seq >= b.seq) ? a : b;
 
 	return 0;
+}
+
+int store_load_hosts(void *data, size_t len)
+{
+	if (fa == NULL) {
+		return -ENODEV;
+	}
+
+	return flash_area_read(fa, STORE_OFF_HOSTS, data, len);
+}
+
+int store_save_hosts(const void *data, size_t len)
+{
+	int err;
+
+	if (fa == NULL) {
+		return -ENODEV;
+	}
+
+	err = flash_area_erase(fa, STORE_OFF_HOSTS, STORE_COPY_SIZE);
+	if (err) {
+		return err;
+	}
+
+	return flash_area_write(fa, STORE_OFF_HOSTS, data, len);
 }
 
 int store_save(config_t *cfg)

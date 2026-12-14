@@ -11,6 +11,8 @@
 
 int ble_init(void);
 int ble_adv_start(void);
+void ble_switch(void);
+int ble_adv_error(void);
 bool ble_connected(void);
 
 /* Send an input report over HOGP; data does not include the report ID. */

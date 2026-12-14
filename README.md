@@ -38,6 +38,7 @@ tools/      Release and flashing helpers
 - USB HID (keyboard, mouse, consumer) + CDC composite — done
 - JSON configuration protocol with persistent storage — done
 - BLE HID (HOGP) with bonding — done
+- Three host slots with a physical switch button and LED indication — done
 - Command line configurator (`pedalctl`) — done
 - GUI configurator, three host slots, macros — in progress
 

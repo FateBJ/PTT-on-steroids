@@ -5,6 +5,7 @@
 #include "proto.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <zephyr/device.h>
@@ -20,6 +21,7 @@
 #include "ble.h"
 #include "cfg.h"
 #include "hid.h"
+#include "hosts.h"
 #include "store.h"
 #include "usb.h"
 
@@ -89,17 +91,17 @@ static void send_line(const char *line)
 
 static void send_info(void)
 {
-	char out[192];
+	char out[224];
 
 	snprintf(out, sizeof(out),
 		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.2.0\","
 		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
 		 "\"ready\":%d,\"ble\":%d,\"ble_err\":%d,\"conn\":%d,"
-		 "\"tx\":%d,\"slot\":%u,"
+		 "\"tx\":%d,\"adv_err\":%d,\"slot\":%u,"
 		 "\"caps\":[\"hid\",\"usb\",\"ble\",\"cdc\",\"cfg\"]}",
 		 hid_err == 0 ? 1 : 0, hid_err, hid_ready() ? 1 : 0,
 		 ble_err == 0 ? 1 : 0, ble_err, ble_connected() ? 1 : 0,
-		 hid_get_transport(), g_cfg.active_slot);
+		 hid_get_transport(), ble_adv_error(), g_cfg.active_slot);
 	send_line(out);
 }
 
@@ -124,6 +126,22 @@ static void send_err(const char *code)
 
 	snprintf(out, sizeof(out), "{\"ok\":false,\"err\":\"%s\"}", code);
 	send_line(out);
+}
+
+static int parse_slot(const char *line)
+{
+	const char *p = strstr(line, "\"slot\"");
+
+	if (p == NULL) {
+		return -1;
+	}
+
+	p = strchr(p, ':');
+	if (p == NULL) {
+		return -1;
+	}
+
+	return atoi(p + 1);
 }
 
 static void handle_line(char *line)
@@ -175,6 +193,58 @@ static void handle_line(char *line)
 		send_line("{\"ok\":true}");
 		k_msleep(50);
 		sys_reboot(SYS_REBOOT_COLD);
+		return;
+	}
+
+	if (strstr(line, "\"select_slot\"") != NULL ||
+	    strstr(line, "\"pair_slot\"") != NULL ||
+	    strstr(line, "\"unpair_slot\"") != NULL) {
+		char out[96];
+		int slot = parse_slot(line);
+
+		if (slot < 0 || slot >= PTT_HOST_COUNT) {
+			send_err("slot");
+			return;
+		}
+
+		if (strstr(line, "\"pair_slot\"") != NULL) {
+			hosts_pair((uint8_t)slot);
+		} else if (strstr(line, "\"unpair_slot\"") != NULL) {
+			hosts_clear((uint8_t)slot);
+		} else {
+			hosts_select((uint8_t)slot);
+		}
+
+		snprintf(out, sizeof(out), "{\"ok\":true,\"slot\":%d}", slot);
+		send_line(out);
+		return;
+	}
+
+	if (strstr(line, "\"unpair_all\"") != NULL) {
+		(void)bt_unpair(BT_ID_DEFAULT, NULL);
+		send_line("{\"ok\":true}");
+		return;
+	}
+
+	if (strstr(line, "\"hosts\"") != NULL) {
+		char out[256];
+		int n = 0;
+
+		n += snprintf(out + n, sizeof(out) - (size_t)n,
+			      "{\"ok\":true,\"active\":%u,\"peers\":[",
+			      hosts_active());
+		for (int i = 0; i < PTT_HOST_COUNT; i++) {
+			bt_addr_le_t a;
+			char text[BT_ADDR_LE_STR_LEN] = "";
+
+			if (hosts_peer((uint8_t)i, &a)) {
+				bt_addr_le_to_str(&a, text, sizeof(text));
+			}
+			n += snprintf(out + n, sizeof(out) - (size_t)n, "%s\"%s\"",
+				      i == 0 ? "" : ",", text);
+		}
+		snprintf(out + n, sizeof(out) - (size_t)n, "]}");
+		send_line(out);
 		return;
 	}
 

@@ -17,6 +17,9 @@ Usage:
   pedalctl set <file|->                write a configuration (JSON)
   pedalctl reset                       restore factory defaults
   pedalctl test                        tap the configured press action
+  pedalctl slot <0-2>                  switch to a host slot
+  pedalctl pair <0-2>                  pairing mode for a host slot
+  pedalctl unpair <0-2>                forget a host slot
   pedalctl transport <auto|usb|ble>    choose the HID transport
   pedalctl monitor                     print device events
   pedalctl dfu                         reboot into the UF2 bootloader
@@ -92,6 +95,30 @@ fn run() -> Result<()> {
         }
         "reset" => print_json(&pedal.reset_cfg()?)?,
         "test" => print_json(&pedal.test()?)?,
+        "slot" => {
+            let slot: u8 = rest
+                .first()
+                .ok_or_else(|| fail("slot needs a number 0..2"))?
+                .parse()
+                .map_err(|_| fail("slot must be 0, 1 or 2"))?;
+            print_json(&pedal.select_slot(slot)?)?
+        }
+        "pair" => {
+            let slot: u8 = rest
+                .first()
+                .ok_or_else(|| fail("pair needs a number 0..2"))?
+                .parse()
+                .map_err(|_| fail("slot must be 0, 1 or 2"))?;
+            print_json(&pedal.pair_slot(slot)?)?
+        }
+        "unpair" => {
+            let slot: u8 = rest
+                .first()
+                .ok_or_else(|| fail("unpair needs a number 0..2"))?
+                .parse()
+                .map_err(|_| fail("slot must be 0, 1 or 2"))?;
+            print_json(&pedal.unpair_slot(slot)?)?
+        }
         "transport" => {
             let mode = rest.first().ok_or_else(|| fail("transport needs auto, usb or ble"))?;
             print_json(&pedal.transport(mode)?)?

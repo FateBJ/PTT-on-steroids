@@ -20,8 +20,10 @@
 #include <zephyr/bluetooth/uuid.h>
 
 #include "hid_report_desc.h"
+#include "hosts.h"
 
 static struct bt_conn *active_conn;
+static atomic_t adv_err;
 static uint8_t protocol_mode = 1; /* 1 = report protocol */
 
 static ssize_t read_hid_info(struct bt_conn *conn, const struct bt_gatt_attr *attr,
@@ -159,13 +161,62 @@ static const struct bt_data sd[] = {
 
 static int start_advertising(void)
 {
-	return bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad),
-			       sd, ARRAY_SIZE(sd));
+	bt_addr_le_t peer;
+	bool filtered = hosts_peer(hosts_active(), &peer);
+	struct bt_le_adv_param param = BT_LE_ADV_PARAM_INIT(
+		BT_LE_ADV_OPT_CONN | (filtered ? BT_LE_ADV_OPT_FILTER_CONN : 0U),
+		BT_GAP_ADV_FAST_INT_MIN_1, BT_GAP_ADV_FAST_INT_MAX_1, NULL);
+
+	(void)bt_le_filter_accept_list_clear();
+
+	if (filtered) {
+		if (bt_le_filter_accept_list_add(&peer) != 0) {
+			filtered = false;
+			param.options &= ~BT_LE_ADV_OPT_FILTER_CONN;
+		}
+	}
+
+	return bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
+}
+
+void ble_switch(void)
+{
+	if (active_conn != NULL) {
+		(void)bt_conn_disconnect(active_conn,
+					 BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		return;
+	}
+
+	(void)bt_le_adv_stop();
+	(void)start_advertising();
 }
 
 int ble_adv_start(void)
 {
 	return start_advertising();
+}
+
+static void adv_work_handler(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(adv_work, adv_work_handler);
+
+static void adv_work_handler(struct k_work *work)
+{
+	int err;
+
+	ARG_UNUSED(work);
+
+	if (active_conn == NULL) {
+		(void)bt_le_adv_stop();
+		err = start_advertising();
+		atomic_set(&adv_err, (err == -EALREADY) ? 0 : err);
+	}
+
+	k_work_reschedule(&adv_work, K_SECONDS(3));
+}
+
+int ble_adv_error(void)
+{
+	return (int)atomic_get(&adv_err);
 }
 
 static void connected(struct bt_conn *conn, uint8_t err)
@@ -179,7 +230,11 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	}
 	active_conn = bt_conn_ref(conn);
 
-	(void)bt_conn_set_security(conn, BT_SECURITY_L2);
+	if (bt_conn_get_security(conn) >= BT_SECURITY_L2) {
+		hosts_set_peer(bt_conn_get_dst(conn));
+	} else {
+		(void)bt_conn_set_security(conn, BT_SECURITY_L2);
+	}
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
@@ -191,12 +246,22 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 		active_conn = NULL;
 	}
 
+	hosts_flush();
 	(void)start_advertising();
+}
+
+static void security_changed(struct bt_conn *conn, bt_security_t level,
+			     enum bt_security_err err)
+{
+	if (err == BT_SECURITY_ERR_SUCCESS && level >= BT_SECURITY_L2) {
+		hosts_set_peer(bt_conn_get_dst(conn));
+	}
 }
 
 BT_CONN_CB_DEFINE(conn_callbacks) = {
 	.connected = connected,
 	.disconnected = disconnected,
+	.security_changed = security_changed,
 };
 
 static void auth_cancel(struct bt_conn *conn)
@@ -261,5 +326,9 @@ int ble_init(void)
 		return err;
 	}
 
-	return start_advertising();
+	err = start_advertising();
+	atomic_set(&adv_err, err);
+	k_work_reschedule(&adv_work, K_SECONDS(3));
+
+	return err;
 }

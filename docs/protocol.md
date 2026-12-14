@@ -29,28 +29,41 @@ commands except `hello` and `info`.
 | Command | Arguments | Reply |
 |---|---|---|
 | `hello` | `proto`, `app` | device info |
-| `info` | — | device info, battery, slot, state |
-| `get_cfg` | — | `{"ok":true,"cfg":{...},"crc":"1a2b3c4d"}` |
-| `set_cfg` | `cfg`, `crc` (optional) | `{"ok":true,"crc":"..."}` |
-| `reset_cfg` | — | `{"ok":true}` |
-| `select_slot` | `slot` 0..2 | `{"ok":true,"slot":1}` |
-| `clear_bond` | `slot` 0..2 | `{"ok":true}` |
-| `test` | — | `{"ok":true}` — taps the configured press action |
-| `log` | `on` bool | `{"ok":true}` — enables event stream |
+| `info` | — | device info: firmware, HID/BLE state, slot, advertising error |
 | `ping` | — | `{"ok":true,"t":<device ms>}` |
-| `dfu` | — | `{"ok":true}` then reboots into the UF2 bootloader |
+| `get_cfg` | — | `{"ok":true,"crc":"1a2b3c4d","cfg":{...}}` |
+| `set_cfg` | configuration fields at the top level | echo of the stored configuration |
+| `reset_cfg` | — | echo of the default configuration |
+| `select_slot` | `slot` 0..2 | `{"ok":true,"slot":1}` |
+| `pair_slot` | `slot` 0..2 | forgets the slot and starts pairing mode |
+| `unpair_slot` | `slot` 0..2 | forgets one slot, keeps the active one |
+| `unpair_all` | — | removes every Bluetooth bond |
+| `hosts` | — | `{"ok":true,"active":0,"peers":["aa:bb:...","",""]}` |
+| `test` | — | taps the configured press action |
+| `transport` | `value`: `auto`, `usb` or `ble` | `{"ok":true}` |
+| `adv` | — | restarts advertising, returns the stop/start codes |
+| `btaddr` | — | local BLE address and controller state |
+| `dfu` | — | `{"ok":true}`, then reboots into the UF2 bootloader |
+| `reboot` | — | `{"ok":true}`, then reboots |
 
 ## Events
 
-Events are sent only after `log` is enabled, and always start with `"ev"`.
+Pedal events are sent as soon as the host opens the port; they always start
+with `"ev"`.
 
 | Event | Payload |
 |---|---|
 | `pedal` | `state` (1 pressed, 0 released), `t` (ms since boot), `slot` |
-| `slot` | `slot` (0..2) |
-| `batt` | `mv`, `pct` |
-| `hid` | `kind` (`key`, `mouse`, `consumer`), `usage` (optional) |
-| `error` | `err`, `msg` |
+
+## Storage layout
+
+The board's 32 kB storage area is split into two partitions so that the
+Bluetooth stack and the pedal never erase each other:
+
+| Partition | Address | Size | Used for |
+|---|---|---|---|
+| `storage_partition` | 0x0EC000 | 16 kB | NVS: Bluetooth bonds and settings |
+| `ptt_partition` | 0x0F0000 | 16 kB | configuration copies A/B and host peer slots |
 
 ## Errors
 

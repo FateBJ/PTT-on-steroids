@@ -9,6 +9,7 @@
 #include "ble.h"
 #include "cfg.h"
 #include "hid.h"
+#include "hosts.h"
 #include "pedal.h"
 #include "proto.h"
 #include "store.h"
@@ -95,6 +96,8 @@ int main(void)
 	if (store_init() != 0 || store_load(&g_cfg) != 0) {
 		cfg_defaults(&g_cfg);
 	}
+
+	(void)hosts_init();
 
 	int hid_err;
 	int ble_err;
