@@ -21,10 +21,16 @@ RING_BUF_DECLARE(rx_ring, RX_RING_SIZE);
 
 static const struct device *cdc;
 static bool dtr;
+static int hid_err;
 
 void proto_set_dtr(bool on)
 {
 	dtr = on;
+}
+
+void proto_set_hid_status(int err)
+{
+	hid_err = err;
 }
 
 static void cdc_irq(const struct device *dev, void *user_data)
@@ -65,8 +71,14 @@ static void handle_line(char *line)
 	}
 
 	if (strstr(line, "\"hello\"") != NULL || strstr(line, "\"info\"") != NULL) {
-		reply("{\"ok\":true,\"proto\":1,\"fw\":\"0.1.0\","
-		      "\"hw\":\"promicro_nrf52840\",\"caps\":[\"hid\",\"usb\",\"cdc\"]}");
+		char out[160];
+
+		snprintf(out, sizeof(out),
+			 "{\"ok\":true,\"proto\":1,\"fw\":\"0.1.0\","
+			 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
+			 "\"caps\":[\"hid\",\"usb\",\"cdc\"]}",
+			 hid_err == 0 ? 1 : 0, hid_err);
+		reply(out);
 	} else if (strstr(line, "\"ping\"") != NULL) {
 		char out[64];
 

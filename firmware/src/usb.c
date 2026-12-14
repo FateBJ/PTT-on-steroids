@@ -30,8 +30,9 @@ IF_ENABLED(CONFIG_HWINFO, (USBD_DESC_SERIAL_NUMBER_DEFINE(ptt_sn)));
 USBD_DESC_CONFIG_DEFINE(fs_cfg_desc, "FS Configuration");
 USBD_CONFIGURATION_DEFINE(ptt_fs_config, 0, 250, &fs_cfg_desc);
 
-static const char *const blocklist[] = {
+static const char *blocklist[] = {
 	"dfu_dfu",
+	NULL,
 	NULL,
 };
 
@@ -51,9 +52,14 @@ static void usbd_msg_cb(struct usbd_context *const ctx,
 	}
 }
 
-int usb_init(void)
+int usb_init(bool with_hid)
 {
 	int err;
+
+	if (!with_hid) {
+		/* Keep the HID class out of the configuration if registration failed. */
+		blocklist[1] = "hid_dev_0";
+	}
 
 	err = usbd_add_descriptor(&ptt_usbd, &ptt_lang);
 	if (err) {
@@ -95,6 +101,11 @@ int usb_init(void)
 	}
 
 	err = usbd_msg_register_cb(&ptt_usbd, usbd_msg_cb);
+	if (err) {
+		return err;
+	}
+
+	err = usbd_init(&ptt_usbd);
 	if (err) {
 		return err;
 	}

@@ -55,22 +55,27 @@ static void blink(int count, int on_ms, int off_ms)
 }
 
 /*
- * Bring-up signalling: the absolute value of the error code is reported as a
- * number of long blinks, followed by a pause, then the pattern repeats.
+ * Bring-up signalling: the absolute value of the error code is reported as
+ * tens of long blinks followed by units of short blinks, then the pattern
+ * repeats after a pause.
  */
 static void fail_loop(int err)
 {
-	int count = err < 0 ? -err : err;
+	int code = err < 0 ? -err : err;
+	int tens;
+	int units;
 
-	if (count < 1) {
-		count = 1;
+	if (code > 99) {
+		code = 99;
 	}
-	if (count > 10) {
-		count = 10;
-	}
+
+	tens = code / 10;
+	units = code % 10;
 
 	while (true) {
-		blink(count, 400, 400);
+		blink(tens, 500, 300);
+		k_msleep(700);
+		blink(units, 150, 250);
 		k_msleep(2000);
 	}
 }
@@ -84,13 +89,13 @@ int main(void)
 	/* Two quick blinks: the application is running. */
 	blink(2, 150, 150);
 
-	/* HID must be registered before the USB classes are enumerated. */
-	err = hid_init();
-	if (err) {
-		fail_loop(err);
-	}
+	int hid_err;
 
-	err = usb_init();
+	/* HID must be registered before the USB classes are enumerated. */
+	hid_err = hid_init();
+
+	/* USB is still useful without HID: configuration must stay reachable. */
+	err = usb_init(hid_err == 0);
 	if (err) {
 		fail_loop(err);
 	}
@@ -98,6 +103,7 @@ int main(void)
 	/* The pedal and the protocol are not fatal: USB may still be usable. */
 	(void)pedal_init();
 	(void)proto_init();
+	proto_set_hid_status(hid_err);
 
 	/* Steady light: USB initialised, the device is up. */
 	gpio_pin_set_dt(&led_status, 1);

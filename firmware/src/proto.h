@@ -10,5 +10,6 @@
 int proto_init(void);
 void proto_event_pedal(bool pressed);
 void proto_set_dtr(bool on);
+void proto_set_hid_status(int err);
 
 #endif /* PTT_PROTO_H_ */
