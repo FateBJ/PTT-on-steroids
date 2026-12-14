@@ -17,7 +17,7 @@ fn tr(lang: Lang, ru: &'static str, en: &'static str) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ActionKind {
     None,
     Key,
@@ -698,4 +698,51 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(App::new()))
         }),
     )
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn form_preserves_macros_and_slots() {
+        let value = json!({
+            "schema": 1,
+            "name": "X",
+            "macros": [{"steps": [{"op": "delay", "ms": 10}]}],
+            "slots": [{"name": "PC A", "color": 1}]
+        });
+
+        let form = CfgForm::from_json(&value);
+        let out = form.to_json();
+
+        assert_eq!(out["name"], "X");
+        assert_eq!(out["macros"][0]["steps"][0]["op"], "delay");
+        assert_eq!(out["slots"][0]["name"], "PC A");
+    }
+
+    #[test]
+    fn action_roundtrip() {
+        let action = ActionForm {
+            kind: ActionKind::Key,
+            usage: 104,
+            mods: 2,
+            button: 1,
+        };
+
+        let back = ActionForm::from_json(&action.to_json());
+
+        assert_eq!(back.kind, ActionKind::Key);
+        assert_eq!(back.usage, 104);
+        assert_eq!(back.mods, 2);
+    }
+
+    #[test]
+    fn default_form_is_valid_json() {
+        let value = CfgForm::default().to_json();
+
+        assert_eq!(value["schema"], 1);
+        assert!(value["press"].is_object());
+    }
 }
