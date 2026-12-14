@@ -67,6 +67,17 @@ Configurator (Linux example, Windows binaries are built by CI):
 cargo build --release --manifest-path app/Cargo.toml
 ```
 
+## Known limitations
+
+- Media (consumer) keys are described in the HID report map, but whether the
+  host creates a consumer input device depends on the OS and driver.
+- Battery sensing (`BATT_SENSE`) and the idle sleep timeout are reserved in the
+  configuration but not implemented yet.
+- A host that dropped the BLE link on its own must reconnect from its side; the
+  pedal keeps advertising.
+- BLE behaviour is verified on Linux; Windows binaries are built by CI but the
+  radio path has not been tested there yet.
+
 ## License
 
 MIT. See `LICENSE`.
