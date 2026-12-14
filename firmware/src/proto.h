@@ -1,0 +1,14 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef PTT_PROTO_H_
+#define PTT_PROTO_H_
+
+#include <stdbool.h>
+
+int proto_init(void);
+void proto_event_pedal(bool pressed);
+void proto_set_dtr(bool on);
+
+#endif /* PTT_PROTO_H_ */

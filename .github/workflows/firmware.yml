@@ -1,0 +1,36 @@
+name: firmware
+
+on:
+  push:
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build in Zephyr container
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e ZEPHYR_SDK_INSTALL_DIR=/opt/toolchains/zephyr-sdk-0.17.0-rc1 \
+            --entrypoint /bin/bash \
+            ghcr.io/zephyrproject-rtos/ci:v0.27.0 -lc '
+              west init -l firmware &&
+              west update --narrow -o=--depth=1 &&
+              pip3 install --quiet -r zephyr/scripts/requirements-base.txt &&
+              west build -b promicro_nrf52840/nrf52840/uf2 firmware -d build
+            '
+
+      - name: Upload UF2
+        uses: actions/upload-artifact@v4
+        with:
+          name: ptt-pedal-uf2
+          path: build/zephyr/zephyr.uf2
+          if-no-files-found: error

@@ -1,0 +1,41 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Pin assignment is provisional until the board pinout is confirmed
+ * with a continuity check. See docs/hardware-interface.md.
+ */
+
+/ {
+	hid_dev_0: hid_dev_0 {
+		compatible = "zephyr,hid-device";
+		label = "PTT Pedal";
+		protocol-code = "none";
+		in-polling-period-us = <1000>;
+		in-report-size = <64>;
+	};
+
+	ptt_leds {
+		compatible = "gpio-leds";
+
+		led_slot1: led_slot1 {
+			gpios = <&gpio0 17 GPIO_ACTIVE_HIGH>;
+			label = "Slot 1";
+		};
+
+		led_slot2: led_slot2 {
+			gpios = <&gpio0 20 GPIO_ACTIVE_HIGH>;
+			label = "Slot 2";
+		};
+
+		led_slot3: led_slot3 {
+			gpios = <&gpio0 22 GPIO_ACTIVE_HIGH>;
+			label = "Slot 3";
+		};
+	};
+
+	aliases {
+		led-slot1 = &led_slot1;
+		led-slot2 = &led_slot2;
+		led-slot3 = &led_slot3;
+	};
+};

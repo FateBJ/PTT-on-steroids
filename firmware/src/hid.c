@@ -1,0 +1,98 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "hid.h"
+
+#include <string.h>
+
+#include <zephyr/device.h>
+#include <zephyr/sys/atomic.h>
+#include <zephyr/usb/class/usbd_hid.h>
+
+#include "hid_report_desc.h"
+
+static const struct device *const hid_dev = DEVICE_DT_GET_ONE(zephyr_hid_device);
+static atomic_t hid_active;
+
+static void hid_iface_ready(const struct device *dev, const bool ready)
+{
+	ARG_UNUSED(dev);
+	atomic_set(&hid_active, ready ? 1 : 0);
+}
+
+static int hid_get_report(const struct device *dev, const uint8_t type,
+			  const uint8_t id, const uint16_t len, uint8_t *const buf)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(type);
+	ARG_UNUSED(id);
+	ARG_UNUSED(len);
+	ARG_UNUSED(buf);
+
+	return 0;
+}
+
+static const struct hid_device_ops hid_ops = {
+	.iface_ready = hid_iface_ready,
+	.get_report = hid_get_report,
+};
+
+int hid_init(void)
+{
+	if (!device_is_ready(hid_dev)) {
+		return -ENODEV;
+	}
+
+	return hid_device_register(hid_dev, hid_report_desc,
+				   sizeof(hid_report_desc), &hid_ops);
+}
+
+bool hid_ready(void)
+{
+	return atomic_get(&hid_active) != 0;
+}
+
+static int hid_send(uint8_t report_id, const uint8_t *data, size_t len)
+{
+	uint8_t buf[16] __aligned(4);
+
+	if (!hid_ready() || len + 1U > sizeof(buf)) {
+		return -EACCES;
+	}
+
+	buf[0] = report_id;
+	memcpy(&buf[1], data, len);
+
+	return hid_device_submit_report(hid_dev, (uint16_t)(len + 1U), buf);
+}
+
+int hid_keyboard_state(uint8_t mods, const uint8_t keys[6])
+{
+	uint8_t report[8] = { mods, 0 };
+
+	memcpy(&report[2], keys, 6);
+
+	return hid_send(HID_REPORT_ID_KEYBOARD, report, sizeof(report));
+}
+
+int hid_keyboard(uint8_t mods, uint8_t usage)
+{
+	uint8_t keys[6] = { usage, 0, 0, 0, 0, 0 };
+
+	return hid_keyboard_state(mods, keys);
+}
+
+int hid_mouse(uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel)
+{
+	uint8_t report[4] = { buttons, (uint8_t)dx, (uint8_t)dy, (uint8_t)wheel };
+
+	return hid_send(HID_REPORT_ID_MOUSE, report, sizeof(report));
+}
+
+int hid_consumer(uint16_t usage)
+{
+	uint8_t report[2] = { (uint8_t)(usage & 0xFF), (uint8_t)(usage >> 8) };
+
+	return hid_send(HID_REPORT_ID_CONSUMER, report, sizeof(report));
+}

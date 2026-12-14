@@ -1,10 +1,16 @@
 # Firmware
 build/
+build-*/
 *.uf2
 *.bin
 *.hex
 *.elf
 *.map
+
+# Zephyr workspace (created by west, not part of the repository)
+zephyr/
+modules/
+.west/
 
 # Rust
 target/
