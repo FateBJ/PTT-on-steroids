@@ -34,5 +34,6 @@ void hosts_pair(uint8_t slot);
 void hosts_clear(uint8_t slot);
 void hosts_flush(void);
 bool hosts_pairing_active(void);
+void hosts_pairing_done(void);
 
 #endif /* PTT_HOSTS_H_ */

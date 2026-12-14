@@ -350,12 +350,17 @@ static void security_changed(struct bt_conn *conn, bt_security_t level,
 	/* The host may have forgotten the bond while ours is still stored. */
 	if (err == BT_SECURITY_ERR_AUTH_FAIL ||
 	    err == BT_SECURITY_ERR_PIN_OR_KEY_MISSING) {
-		(void)bt_unpair(BT_ID_DEFAULT, NULL);
+		bt_addr_le_t id;
+
+		peer_identity(bt_conn_get_dst(conn), &id);
+		(void)bt_unpair(BT_ID_DEFAULT, &id);
 		return;
 	}
 
 	if (err == BT_SECURITY_ERR_SUCCESS) {
 		bt_addr_le_t id;
+
+		hosts_pairing_done();
 
 		/* Store the stable identity, not the resolvable private address. */
 		peer_identity(bt_conn_get_dst(conn), &id);

@@ -131,7 +131,6 @@ void hosts_assign(uint8_t slot, const bt_addr_le_t *addr)
 
 	memcpy(state.peers[slot], addr, sizeof(bt_addr_le_t));
 	state.valid[slot] = 1;
-	pairing = false;
 	schedule_save(K_SECONDS(5));
 }
 
@@ -162,12 +161,13 @@ void hosts_clear(uint8_t slot)
 		return;
 	}
 
-	/*
-	 * The peer may be addressed by a resolvable private address, so a
-	 * targeted bt_unpair() can miss the stored bond. Clear every bond;
-	 * the other slots have to be paired again, but no stale key survives.
-	 */
-	ble_unpair_all();
+	{
+		bt_addr_le_t peer;
+
+		if (hosts_peer(slot, &peer)) {
+			ble_unpair_peer(&peer);
+		}
+	}
 
 	state.valid[slot] = 0;
 	memset(state.peers[slot], 0, sizeof(state.peers[slot]));
@@ -184,6 +184,11 @@ void hosts_pair(uint8_t slot)
 	hosts_select(slot);
 	pairing = true;
 	ble_refresh();
+}
+
+void hosts_pairing_done(void)
+{
+	pairing = false;
 }
 
 bool hosts_pairing_active(void)

@@ -95,6 +95,8 @@ static void panel_thread(void *a, void *b, void *c)
 			if (i == active) {
 				if (connected) {
 					on = true;
+				} else if (hosts_pairing_active()) {
+					on = ((tick / 100U) % 2U) == 0U;
 				} else if (has_peer) {
 					on = ((tick / 500U) % 2U) == 0U;
 				} else {
