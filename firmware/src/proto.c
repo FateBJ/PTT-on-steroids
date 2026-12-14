@@ -96,7 +96,7 @@ static void send_info(void)
 	char out[256];
 
 	snprintf(out, sizeof(out),
-		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.19\","
+		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.23\","
 		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
 		 "\"ready\":%d,\"ble\":%d,\"ble_err\":%d,\"conn\":%d,"
 		 "\"tx\":%d,\"adv_err\":%d,\"slot\":%u,"
@@ -181,6 +181,17 @@ static void handle_line(char *line)
 			return;
 		}
 		send_cfg();
+		return;
+	}
+
+	if (strstr(line, "\"new_id\"") != NULL) {
+		int rc = ble_new_identity();
+		char out[80];
+
+		snprintf(out, sizeof(out), "{\"ok\":true,\"del\":%d}", rc);
+		send_line(out);
+		k_msleep(80);
+		sys_reboot(SYS_REBOOT_COLD);
 		return;
 	}
 

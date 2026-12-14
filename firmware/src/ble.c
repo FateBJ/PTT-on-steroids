@@ -258,6 +258,14 @@ void ble_disconnect_slot(uint8_t slot)
 	}
 }
 
+int ble_new_identity(void)
+{
+	ble_disconnect_all();
+	(void)bt_unpair(BT_ID_DEFAULT, NULL);
+	(void)settings_delete("bt/irk");
+	return settings_delete("bt/id");
+}
+
 int ble_adv_start(void)
 {
 	return start_advertising();
