@@ -54,14 +54,21 @@ static void cdc_irq(const struct device *dev, void *user_data)
 
 static void reply(const char *line)
 {
-	int len = strlen(line);
+	const char *p;
 
-	if (!dtr) {
+	if (cdc == NULL) {
 		return;
 	}
 
-	(void)uart_tx(cdc, (const uint8_t *)line, len, 100);
-	(void)uart_tx(cdc, (const uint8_t *)"\n", 1, 100);
+	/*
+	 * uart_tx() ends up in cdc_acm_fifo_fill(), which only accepts calls
+	 * from the driver work queue and silently drops data from any other
+	 * context. uart_poll_out() is context independent.
+	 */
+	for (p = line; *p != '\0'; p++) {
+		uart_poll_out(cdc, (unsigned char)*p);
+	}
+	uart_poll_out(cdc, (unsigned char)'\n');
 }
 
 static void handle_line(char *line)
@@ -69,6 +76,8 @@ static void handle_line(char *line)
 	if (line[0] != '{') {
 		return; /* diagnostic output, not a command */
 	}
+
+	dtr = true;
 
 	if (strstr(line, "\"hello\"") != NULL || strstr(line, "\"info\"") != NULL) {
 		char out[160];
