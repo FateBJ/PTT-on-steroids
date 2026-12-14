@@ -1,0 +1,554 @@
+//! pedal-gui - desktop configurator for the PTT on Steroids pedal.
+
+use eframe::egui;
+use pedal_core::{candidate_ports, Pedal};
+use serde_json::{json, Value};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lang {
+    Ru,
+    En,
+}
+
+fn tr(lang: Lang, ru: &'static str, en: &'static str) -> &'static str {
+    match lang {
+        Lang::Ru => ru,
+        Lang::En => en,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ActionKind {
+    None,
+    Key,
+    Consumer,
+    Mouse,
+}
+
+impl ActionKind {
+    fn label(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (ActionKind::None, Lang::Ru) => "Нет",
+            (ActionKind::None, Lang::En) => "None",
+            (ActionKind::Key, Lang::Ru) => "Клавиша",
+            (ActionKind::Key, Lang::En) => "Key",
+            (ActionKind::Consumer, Lang::Ru) => "Медиа",
+            (ActionKind::Consumer, Lang::En) => "Consumer",
+            (ActionKind::Mouse, Lang::Ru) => "Мышь",
+            (ActionKind::Mouse, Lang::En) => "Mouse",
+        }
+    }
+}
+
+const ALL_ACTIONS: [ActionKind; 4] = [
+    ActionKind::None,
+    ActionKind::Key,
+    ActionKind::Consumer,
+    ActionKind::Mouse,
+];
+
+const MODS: [(&str, u32); 8] = [
+    ("L Ctrl", 0x01),
+    ("L Shift", 0x02),
+    ("L Alt", 0x04),
+    ("L Gui", 0x08),
+    ("R Ctrl", 0x10),
+    ("R Shift", 0x20),
+    ("R Alt", 0x40),
+    ("R Gui", 0x80),
+];
+
+#[derive(Clone, Copy)]
+struct ActionForm {
+    kind: ActionKind,
+    usage: u32,
+    mods: u32,
+    button: u32,
+}
+
+impl ActionForm {
+    fn none() -> Self {
+        Self {
+            kind: ActionKind::None,
+            usage: 0,
+            mods: 0,
+            button: 1,
+        }
+    }
+
+    fn from_json(value: &Value) -> Self {
+        let kind = match value.get("type").and_then(Value::as_str).unwrap_or("none") {
+            "key" => ActionKind::Key,
+            "consumer" => ActionKind::Consumer,
+            "mouse" => ActionKind::Mouse,
+            _ => ActionKind::None,
+        };
+
+        Self {
+            kind,
+            usage: value.get("usage").and_then(Value::as_u64).unwrap_or(0) as u32,
+            mods: value.get("mods").and_then(Value::as_u64).unwrap_or(0) as u32,
+            button: value.get("button").and_then(Value::as_u64).unwrap_or(1) as u32,
+        }
+    }
+
+    fn to_json(self) -> Value {
+        match self.kind {
+            ActionKind::None => json!({"type": "none"}),
+            ActionKind::Key => json!({
+                "type": "key",
+                "usage": self.usage,
+                "mods": self.mods,
+            }),
+            ActionKind::Consumer => json!({
+                "type": "consumer",
+                "usage": self.usage,
+            }),
+            ActionKind::Mouse => json!({
+                "type": "mouse",
+                "button": self.button,
+            }),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct CfgForm {
+    name: String,
+    debounce_ms: u32,
+    max_hold_ms: u32,
+    press: ActionForm,
+    release: ActionForm,
+}
+
+impl Default for CfgForm {
+    fn default() -> Self {
+        Self {
+            name: "PTT Pedal".to_string(),
+            debounce_ms: 8,
+            max_hold_ms: 180_000,
+            press: ActionForm {
+                kind: ActionKind::Key,
+                usage: 104, // F13
+                mods: 0,
+                button: 1,
+            },
+            release: ActionForm::none(),
+        }
+    }
+}
+
+impl CfgForm {
+    fn from_json(value: &Value) -> Self {
+        Self {
+            name: value
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("PTT Pedal")
+                .to_string(),
+            debounce_ms: value.get("debounce_ms").and_then(Value::as_u64).unwrap_or(8) as u32,
+            max_hold_ms: value
+                .get("max_hold_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(180_000) as u32,
+            press: ActionForm::from_json(value.get("press").unwrap_or(&Value::Null)),
+            release: ActionForm::from_json(value.get("release").unwrap_or(&Value::Null)),
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        json!({
+            "schema": 1,
+            "name": self.name,
+            "debounce_ms": self.debounce_ms,
+            "max_hold_ms": self.max_hold_ms,
+            "press": self.press.to_json(),
+            "release": self.release.to_json(),
+        })
+    }
+}
+
+struct App {
+    lang: Lang,
+    dark: bool,
+    pedal: Option<Pedal>,
+    ports: Vec<String>,
+    port: String,
+    info: Option<Value>,
+    cfg: CfgForm,
+    status: String,
+    log: Vec<String>,
+}
+
+impl App {
+    fn new() -> Self {
+        let ports = candidate_ports();
+        let port = ports.first().cloned().unwrap_or_default();
+
+        Self {
+            lang: Lang::Ru,
+            dark: true,
+            pedal: None,
+            ports,
+            port,
+            info: None,
+            cfg: CfgForm::default(),
+            status: String::new(),
+            log: Vec::new(),
+        }
+    }
+
+    fn log(&mut self, message: impl Into<String>) {
+        self.log.push(message.into());
+        if self.log.len() > 200 {
+            self.log.remove(0);
+        }
+    }
+
+    fn fail(&mut self, context: &str, err: pedal_core::Error) {
+        self.status = format!("{context}: {err}");
+    }
+
+    fn connect(&mut self) {
+        let result = if self.port.is_empty() {
+            Pedal::open_auto()
+        } else {
+            Pedal::open(&self.port)
+        };
+
+        match result {
+            Ok(mut pedal) => match pedal.info() {
+                Ok(info) => {
+                    self.info = Some(info);
+                    self.pedal = Some(pedal);
+                    self.status = "connected".into();
+                    self.log("connected");
+                    self.load_cfg();
+                }
+                Err(err) => self.fail("info", err),
+            },
+            Err(err) => self.fail("open", err),
+        }
+    }
+
+    fn disconnect(&mut self) {
+        self.pedal = None;
+        self.info = None;
+        self.status = "disconnected".into();
+        self.log("disconnected");
+    }
+
+    fn load_cfg(&mut self) {
+        let Some(pedal) = self.pedal.as_mut() else {
+            return;
+        };
+        match pedal.get_cfg() {
+            Ok(value) => {
+                self.cfg = CfgForm::from_json(&value);
+                self.log("configuration read");
+            }
+            Err(err) => self.fail("get_cfg", err),
+        }
+    }
+
+    fn apply_cfg(&mut self) {
+        let Some(pedal) = self.pedal.as_mut() else {
+            return;
+        };
+        let value = self.cfg.to_json();
+        match pedal.set_cfg(value) {
+            Ok(reply) => {
+                self.status = tr(self.lang, "Сохранено", "Saved").into();
+                self.log(format!("saved: {reply}"));
+            }
+            Err(err) => self.fail("set_cfg", err),
+        }
+    }
+
+    fn reset_cfg(&mut self) {
+        let Some(pedal) = self.pedal.as_mut() else {
+            return;
+        };
+        match pedal.reset_cfg() {
+            Ok(reply) => {
+                if let Some(cfg) = reply.get("cfg") {
+                    self.cfg = CfgForm::from_json(cfg);
+                }
+                self.status = tr(self.lang, "Сброшено", "Reset").into();
+                self.log("defaults restored");
+            }
+            Err(err) => self.fail("reset_cfg", err),
+        }
+    }
+
+    fn test_action(&mut self) {
+        let Some(pedal) = self.pedal.as_mut() else {
+            return;
+        };
+        match pedal.test() {
+            Ok(reply) => self.log(format!("test: {reply}")),
+            Err(err) => self.fail("test", err),
+        }
+    }
+
+    fn refresh_ports(&mut self) {
+        self.ports = candidate_ports();
+        if self.port.is_empty() {
+            self.port = self.ports.first().cloned().unwrap_or_default();
+        }
+        self.log("ports refreshed");
+    }
+
+fn action_ui(lang: Lang, ui: &mut egui::Ui, id: &str, label: &str, action: &mut ActionForm) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(action.kind.label(lang))
+            .show_ui(ui, |ui| {
+                for kind in ALL_ACTIONS {
+                    ui.selectable_value(&mut action.kind, kind, kind.label(lang));
+                }
+            });
+    });
+
+    match action.kind {
+        ActionKind::Key => {
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "Код HID", "HID usage"));
+                ui.add(egui::DragValue::new(&mut action.usage).range(0..=255));
+                ui.label(tr(lang, "(104 = F13)", "(104 = F13)"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr(lang, "Модификаторы:", "Modifiers:"));
+                for (name, bit) in MODS {
+                    let mut on = action.mods & bit != 0;
+                    if ui.checkbox(&mut on, name).changed() {
+                        if on {
+                            action.mods |= bit;
+                        } else {
+                            action.mods &= !bit;
+                        }
+                    }
+                }
+            });
+        }
+        ActionKind::Consumer => {
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "Код consumer", "Consumer usage"));
+                ui.add(egui::DragValue::new(&mut action.usage).range(0..=1023));
+            });
+        }
+        ActionKind::Mouse => {
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "Кнопка", "Button"));
+                ui.add(egui::DragValue::new(&mut action.button).range(1..=5));
+            });
+        }
+        ActionKind::None => {}
+    }
+
+    ui.separator();
+}
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        ctx.set_visuals(if self.dark {
+            egui::Visuals::dark()
+        } else {
+            egui::Visuals::light()
+        });
+
+        egui::TopBottomPanel::top("top").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading("PTT on Steroids");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(if self.dark {
+                            tr(self.lang, "Светлая", "Light")
+                        } else {
+                            tr(self.lang, "Тёмная", "Dark")
+                        })
+                        .clicked()
+                    {
+                        self.dark = !self.dark;
+                    }
+                    if ui.button("EN / RU").clicked() {
+                        self.lang = match self.lang {
+                            Lang::Ru => Lang::En,
+                            Lang::En => Lang::Ru,
+                        };
+                    }
+                });
+            });
+        });
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr(self.lang, "Порт", "Port"));
+                let ports = self.ports.clone();
+                egui::ComboBox::from_id_salt("port")
+                    .selected_text(if self.port.is_empty() {
+                        "-".to_string()
+                    } else {
+                        self.port.clone()
+                    })
+                    .show_ui(ui, |ui| {
+                        for path in &ports {
+                            ui.selectable_value(&mut self.port, path.clone(), path);
+                        }
+                    });
+
+                if ui.button(tr(self.lang, "Обновить", "Refresh")).clicked() {
+                    self.refresh_ports();
+                }
+
+                if self.pedal.is_none() {
+                    if ui
+                        .button(tr(self.lang, "Подключить", "Connect"))
+                        .clicked()
+                    {
+                        self.connect();
+                    }
+                } else if ui
+                    .button(tr(self.lang, "Отключить", "Disconnect"))
+                    .clicked()
+                {
+                    self.disconnect();
+                }
+            });
+
+            if !self.status.is_empty() {
+                ui.colored_label(egui::Color32::from_rgb(220, 160, 60), &self.status);
+            }
+
+            if let Some(info) = &self.info {
+                ui.separator();
+                egui::Grid::new("info_grid")
+                    .num_columns(2)
+                    .spacing([16.0, 4.0])
+                    .show(ui, |ui| {
+                        for key in ["fw", "hw", "hid", "ble", "conn", "slot"] {
+                            if let Some(value) = info.get(key) {
+                                ui.label(key);
+                                ui.label(value.to_string());
+                                ui.end_row();
+                            }
+                        }
+                    });
+            }
+
+            ui.separator();
+            ui.add_enabled_ui(self.pedal.is_some(), |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(tr(self.lang, "Имя", "Name"));
+                    ui.add(egui::TextEdit::singleline(&mut self.cfg.name).desired_width(160.0));
+                    ui.label(tr(self.lang, "Дебаунс, мс", "Debounce, ms"));
+                    ui.add(egui::DragValue::new(&mut self.cfg.debounce_ms).range(2..=50));
+                });
+
+                ui.horizontal(|ui| {
+                    ui.label(tr(self.lang, "Макс. удержание, мс", "Max hold, ms"));
+                    ui.add(
+                        egui::DragValue::new(&mut self.cfg.max_hold_ms).range(0..=3_600_000),
+                    );
+                });
+
+                ui.add_space(6.0);
+                App::action_ui(
+                    self.lang,
+                    ui,
+                    "press",
+                    tr(self.lang, "Нажатие педали", "Pedal press"),
+                    &mut self.cfg.press,
+                );
+                App::action_ui(
+                    self.lang,
+                    ui,
+                    "release",
+                    tr(self.lang, "Отпускание педали", "Pedal release"),
+                    &mut self.cfg.release,
+                );
+
+                ui.horizontal(|ui| {
+                    if ui.button(tr(self.lang, "Прочитать", "Read")).clicked() {
+                        self.load_cfg();
+                    }
+                    if ui.button(tr(self.lang, "Применить", "Apply")).clicked() {
+                        self.apply_cfg();
+                    }
+                    if ui.button(tr(self.lang, "Сбросить", "Reset")).clicked() {
+                        self.reset_cfg();
+                    }
+                    if ui.button(tr(self.lang, "Проверить", "Test")).clicked() {
+                        self.test_action();
+                    }
+                });
+
+                ui.add_space(4.0);
+                if ui
+                    .button(tr(
+                        self.lang,
+                        "Перезагрузить в загрузчик (DFU)",
+                        "Reboot to bootloader (DFU)",
+                    ))
+                    .clicked()
+                {
+                    if let Some(pedal) = self.pedal.as_mut() {
+                        if let Err(err) = pedal.dfu() {
+                            self.fail("dfu", err);
+                        }
+                    }
+                }
+            });
+
+            ui.separator();
+            ui.label(tr(self.lang, "Журнал", "Log"));
+            egui::ScrollArea::vertical()
+                .stick_to_bottom(true)
+                .max_height(140.0)
+                .show(ui, |ui| {
+                    for line in &self.log {
+                        ui.monospace(line);
+                    }
+                });
+        });
+    }
+}
+
+fn setup_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "noto".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/NotoSans-Regular.ttf"
+        ))),
+    );
+
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        family.insert(0, "noto".to_owned());
+    }
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+        family.push("noto".to_owned());
+    }
+
+    ctx.set_fonts(fonts);
+}
+
+fn main() -> eframe::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([760.0, 760.0])
+            .with_min_inner_size([560.0, 520.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "PTT Pedal",
+        options,
+        Box::new(|cc| {
+            setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(App::new()))
+        }),
+    )
+}

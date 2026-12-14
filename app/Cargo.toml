@@ -1,5 +1,5 @@
 [workspace]
-members = ["pedal-core", "pedalctl"]
+members = ["pedal-core", "pedalctl", "pedal-gui"]
 resolver = "2"
 
 [workspace.package]
