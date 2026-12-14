@@ -6,16 +6,21 @@ software; the signals and connectors below are what the firmware expects.
 
 ## Control connector J1 (8 pins, 2.54 mm or JST-XH)
 
-| Pin | Signal | Notes |
-|---|---|---|
-| 1 | GND | |
-| 2 | 3V3 | up to 20 mA for LEDs |
-| 3 | PEDAL | footswitch, shorted to GND when pressed, internal pull-up |
-| 4 | HOST_BTN | momentary button to GND, internal pull-up |
-| 5 | LED1 | slot 1, active high, series resistor on the LED board |
-| 6 | LED2 | slot 2, active high |
-| 7 | LED3 | slot 3, active high |
-| 8 | BATT_SENSE | battery divider output, 0..3.3 V |
+| Signal | MCU pin | Board pad | Notes |
+|---|---|---|---|
+| PEDAL | P0.06 | D1 | footswitch to GND, internal pull-up |
+| HOST_BTN | P0.08 | D0 | momentary button to GND, internal pull-up |
+| LED1 | P0.17 | D2 | slot 1, active high, 330 ohm |
+| LED2 | P0.20 | D3 | slot 2, active high, 330 ohm |
+| LED3 | P0.22 | D4 | slot 3, active high, 330 ohm |
+| BATT_SENSE | TBD | — | battery divider, 0..3.3 V |
+
+The status LED (D13, P0.15) is the on-board red LED.
+
+Button behaviour: a short press switches to the next host slot; holding for
+three seconds clears the active slot and enters pairing mode (fast LED blink).
+The active slot LED is solid when connected, blinks slowly when advertising to
+a known host and quickly in pairing mode.
 
 Optional pads: `CHRG` (open-drain from the charger, low while charging) and
 `STDBY` (low when charge is complete).

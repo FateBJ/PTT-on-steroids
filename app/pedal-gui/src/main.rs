@@ -114,6 +114,7 @@ impl ActionForm {
 
 #[derive(Clone)]
 struct CfgForm {
+    base: Value,
     name: String,
     debounce_ms: u32,
     max_hold_ms: u32,
@@ -124,6 +125,7 @@ struct CfgForm {
 impl Default for CfgForm {
     fn default() -> Self {
         Self {
+            base: json!({}),
             name: "PTT Pedal".to_string(),
             debounce_ms: 8,
             max_hold_ms: 180_000,
@@ -141,6 +143,7 @@ impl Default for CfgForm {
 impl CfgForm {
     fn from_json(value: &Value) -> Self {
         Self {
+            base: value.clone(),
             name: value
                 .get("name")
                 .and_then(Value::as_str)
@@ -157,14 +160,20 @@ impl CfgForm {
     }
 
     fn to_json(&self) -> Value {
-        json!({
-            "schema": 1,
-            "name": self.name,
-            "debounce_ms": self.debounce_ms,
-            "max_hold_ms": self.max_hold_ms,
-            "press": self.press.to_json(),
-            "release": self.release.to_json(),
-        })
+        let mut value = self.base.clone();
+
+        if !value.is_object() {
+            value = json!({});
+        }
+
+        value["schema"] = json!(1);
+        value["name"] = json!(self.name);
+        value["debounce_ms"] = json!(self.debounce_ms);
+        value["max_hold_ms"] = json!(self.max_hold_ms);
+        value["press"] = self.press.to_json();
+        value["release"] = self.release.to_json();
+
+        value
     }
 }
 
@@ -177,6 +186,7 @@ struct App {
     info: Option<Value>,
     hosts: Option<Value>,
     cfg: CfgForm,
+    macros_text: String,
     status: String,
     log: Vec<String>,
 }
@@ -195,6 +205,7 @@ impl App {
             info: None,
             hosts: None,
             cfg: CfgForm::default(),
+            macros_text: "[]".to_string(),
             status: String::new(),
             log: Vec::new(),
         }
@@ -259,6 +270,10 @@ impl App {
         match pedal.get_cfg() {
             Ok(value) => {
                 self.cfg = CfgForm::from_json(&value);
+                self.macros_text = serde_json::to_string_pretty(
+                    self.cfg.base.get("macros").unwrap_or(&json!([])),
+                )
+                .unwrap_or_else(|_| "[]".to_string());
                 self.log("configuration read");
             }
             Err(err) => self.fail("get_cfg", err),
@@ -266,6 +281,22 @@ impl App {
     }
 
     fn apply_cfg(&mut self) {
+        if self.pedal.is_none() {
+            return;
+        }
+
+        match serde_json::from_str::<Value>(&self.macros_text) {
+            Ok(macros) => {
+                if let Some(base) = self.cfg.base.as_object_mut() {
+                    base.insert("macros".to_string(), macros);
+                }
+            }
+            Err(err) => {
+                self.status = format!("macros json: {err}");
+                return;
+            }
+        }
+
         let Some(pedal) = self.pedal.as_mut() else {
             return;
         };
@@ -452,6 +483,11 @@ impl eframe::App for App {
                     });
             }
 
+            let scroll_height = ui.available_height();
+            egui::ScrollArea::vertical()
+                .max_height(scroll_height)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(tr(self.lang, "Хосты", "Hosts"));
@@ -592,6 +628,7 @@ impl eframe::App for App {
                         ui.monospace(line);
                     }
                 });
+            });
         });
     }
 }
@@ -618,7 +655,7 @@ fn setup_fonts(ctx: &egui::Context) {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([760.0, 760.0])
+            .with_inner_size([760.0, 900.0])
             .with_min_inner_size([560.0, 520.0]),
         ..Default::default()
     };

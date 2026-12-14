@@ -40,7 +40,9 @@ tools/      Release and flashing helpers
 - BLE HID (HOGP) with bonding — done
 - Three host slots with a physical switch button and LED indication — done
 - Command line configurator (`pedalctl`) — done
-- GUI configurator, three host slots, macros — in progress
+- GUI configurator (RU/EN, dark/light) — done
+- Macros with delays, mouse buttons and movement — done
+- Windows and Linux builds in CI — done
 
 ## Building
 

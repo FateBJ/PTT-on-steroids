@@ -39,7 +39,8 @@ commands except `hello` and `info`.
 | `unpair_slot` | `slot` 0..2 | forgets one slot, keeps the active one |
 | `unpair_all` | — | removes every Bluetooth bond |
 | `hosts` | — | `{"ok":true,"active":0,"peers":["aa:bb:...","",""]}` |
-| `test` | — | taps the configured press action |
+| `test` | — | taps the configured press action (starts a macro) |
+| `run_macro` | `id` 0..3 | starts a macro without the pedal |
 | `transport` | `value`: `auto`, `usb` or `ble` | `{"ok":true}` |
 | `adv` | — | restarts advertising, returns the stop/start codes |
 | `btaddr` | — | local BLE address and controller state |
@@ -65,6 +66,39 @@ computers is instant.
 Advertising is filtered to the stored hosts. To pair a new computer, clear a
 slot with `pair_slot` (or hold the host button for two seconds): the pedal then
 advertises openly and the next host that connects is stored in that slot.
+
+## Macros
+
+The configuration carries up to four macros with up to sixteen steps each.
+An action of type `macro` references one by `id`.
+
+```json
+"press": {"type": "macro", "id": 0},
+"macros": [
+  {
+    "steps": [
+      {"op": "key", "down": 1, "usage": 4, "mods": 0},
+      {"op": "delay", "ms": 120},
+      {"op": "key", "down": 0, "usage": 4},
+      {"op": "mouse", "down": 1, "button": 1},
+      {"op": "mouse", "down": 0, "button": 1},
+      {"op": "move", "dx": 10, "dy": -5},
+      {"op": "wheel", "delta": 1}
+    ]
+  }
+]
+```
+
+| Step | Fields | Meaning |
+|---|---|---|
+| `key` | `down`, `usage`, `mods` | press or release a HID keyboard usage with modifier bits |
+| `mouse` | `down`, `button` | press or release a mouse button (1..5) |
+| `move` | `dx`, `dy` | relative pointer movement, -127..127 |
+| `wheel` | `delta` | wheel step, -127..127 |
+| `delay` | `ms` | wait, 0..60000 ms |
+
+A macro runs in its own thread, keeps the keys it pressed, and releases
+everything when it finishes, is stopped, or the pedal is released.
 
 ## Storage layout
 
