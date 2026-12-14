@@ -73,6 +73,10 @@ cargo build --release --manifest-path app/Cargo.toml
   host creates a consumer input device depends on the OS and driver.
 - Battery sensing (`BATT_SENSE`) and the idle sleep timeout are reserved in the
   configuration but not implemented yet.
+- Reports follow the selected slot: with `transport auto` a BLE slot with a
+  known host gets every report, and USB HID is only a fallback for an empty
+  slot. A USB-connected PC therefore does not receive keys meant for another
+  slot.
 - One BLE connection at a time. Switching a slot disconnects the current host;
   the target host normally reconnects by itself.
 - A computer that already knows the pedal may reconnect in a loop and keep it

@@ -166,3 +166,11 @@ was pressed is released first, then the `release` action is tapped, so a
   configuration is rejected and the previous one stays active.
 - Configuration is stored twice with a CRC32 and a sequence number; a write
   interrupted by power loss falls back to the previous copy.
+
+
+## Transport
+
+`transport auto` sends reports to the BLE host of the selected slot whenever
+that slot has a stored peer, even if the host is not connected right now; USB
+HID is used only when the selected slot is empty. `transport usb` and
+`transport ble` force one link.
