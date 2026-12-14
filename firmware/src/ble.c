@@ -301,9 +301,6 @@ static void connected(struct bt_conn *conn, uint8_t err)
 		 * slot. The peer is stored only after security succeeds.
 		 */
 		slot = (int)hosts_active();
-
-		/* Drop a leftover bond so a fresh pairing can start. */
-		(void)bt_unpair(BT_ID_DEFAULT, &id);
 	}
 
 	if (conns[slot] != NULL) {
