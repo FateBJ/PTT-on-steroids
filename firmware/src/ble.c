@@ -27,6 +27,7 @@
 
 static struct bt_conn *conns[PTT_HOST_COUNT];
 static atomic_t adv_err;
+static atomic_t sec_err = ATOMIC_INIT(0xFF);
 static uint8_t protocol_mode = 1; /* 1 = report protocol */
 
 static ssize_t read_hid_info(struct bt_conn *conn, const struct bt_gatt_attr *attr,
@@ -271,6 +272,11 @@ int ble_adv_start(void)
 	return start_advertising();
 }
 
+int ble_last_security_error(void)
+{
+	return (int)atomic_get(&sec_err);
+}
+
 int ble_adv_error(void)
 {
 	return (int)atomic_get(&adv_err);
@@ -319,7 +325,11 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	proto_event_conn(1, 0);
 
 	if (bt_conn_get_security(conn) < BT_SECURITY_L2) {
-		(void)bt_conn_set_security(conn, BT_SECURITY_L2);
+		int sec_rc = bt_conn_set_security(conn, BT_SECURITY_L2);
+
+		if (sec_rc != 0) {
+			atomic_set(&sec_err, sec_rc);
+		}
 	}
 
 	ble_refresh();
@@ -346,6 +356,8 @@ static void security_changed(struct bt_conn *conn, bt_security_t level,
 			     enum bt_security_err err)
 {
 	ARG_UNUSED(level);
+
+	atomic_set(&sec_err, (int)err);
 
 	/* The host may have forgotten the bond while ours is still stored. */
 	if (err == BT_SECURITY_ERR_AUTH_FAIL ||

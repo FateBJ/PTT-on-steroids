@@ -96,15 +96,17 @@ static void send_info(void)
 	char out[256];
 
 	snprintf(out, sizeof(out),
-		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.24\","
+		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.29\","
 		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
 		 "\"ready\":%d,\"ble\":%d,\"ble_err\":%d,\"conn\":%d,"
 		 "\"tx\":%d,\"adv_err\":%d,\"slot\":%u,"
-		 "\"btn\":%d,\"pairing\":%d,\"caps\":[\"hid\",\"usb\",\"ble\",\"cdc\",\"cfg\"]}",
+		 "\"btn\":%d,\"pairing\":%d,\"sec\":%d,"
+		 "\"caps\":[\"hid\",\"usb\",\"ble\",\"cdc\",\"cfg\"]}",
 		 hid_err == 0 ? 1 : 0, hid_err, hid_ready() ? 1 : 0,
 		 ble_err == 0 ? 1 : 0, ble_err, ble_connected() ? 1 : 0,
 		 hid_get_transport(), ble_adv_error(), g_cfg.active_slot,
-		 panel_button_pressed() ? 1 : 0, hosts_pairing_active() ? 1 : 0);
+		 panel_button_pressed() ? 1 : 0, hosts_pairing_active() ? 1 : 0,
+		 ble_last_security_error());
 	send_line(out);
 }
 
