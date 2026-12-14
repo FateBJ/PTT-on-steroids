@@ -25,3 +25,4 @@ Cargo.lock.bak
 # Local
 .env
 *.local
+.container-home/

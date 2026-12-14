@@ -6,13 +6,10 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
-#include <zephyr/logging/log.h>
 #include <zephyr/usb/bos.h>
 #include <zephyr/usb/usbd.h>
 
 #include "proto.h"
-
-LOG_MODULE_REGISTER(ptt_usb, LOG_LEVEL_INF);
 
 /*
  * TODO: request a real PID from pid.codes before publishing binaries.
@@ -45,8 +42,6 @@ static void usbd_msg_cb(struct usbd_context *const ctx,
 			const struct usbd_msg *msg)
 {
 	ARG_UNUSED(ctx);
-
-	LOG_DBG("USBD message: %s", usbd_msg_type_string(msg->type));
 
 	if (msg->type == USBD_MSG_CDC_ACM_CONTROL_LINE_STATE) {
 		uint32_t dtr = 0;

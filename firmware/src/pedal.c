@@ -7,12 +7,9 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
-#include <zephyr/logging/log.h>
 
 #include "hid.h"
 #include "proto.h"
-
-LOG_MODULE_REGISTER(ptt_pedal, LOG_LEVEL_INF);
 
 /* Provisional pin assignment, see boards/promicro_nrf52840_nrf52840_uf2.overlay */
 #define PEDAL_GPIO_NODE DT_NODELABEL(gpio0)
@@ -43,7 +40,6 @@ int pedal_init(void)
 
 static void on_press(void)
 {
-	LOG_INF("pedal pressed");
 	pressed = true;
 	(void)hid_keyboard(0, HID_USAGE_F13);
 	proto_event_pedal(true);
@@ -51,7 +47,6 @@ static void on_press(void)
 
 static void on_release(void)
 {
-	LOG_INF("pedal released");
 	pressed = false;
 	(void)hid_keyboard(0, 0);
 	proto_event_pedal(false);

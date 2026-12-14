@@ -10,12 +10,9 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
-#include <zephyr/logging/log.h>
 #include <zephyr/sys/ring_buffer.h>
 
 #include "usb.h"
-
-LOG_MODULE_REGISTER(ptt_proto, LOG_LEVEL_INF);
 
 #define RX_RING_SIZE 1024
 #define LINE_MAX    512
