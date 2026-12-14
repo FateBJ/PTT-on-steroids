@@ -61,10 +61,12 @@ with `"ev"`.
 The pedal keeps up to three BLE connections at the same time. Switching the
 active slot does not disconnect any host; reports go only to the active slot.
 
-The pedal advertises openly. To pair a new computer, clear a slot with
-`pair_slot` (or hold the host button for three seconds): the pedal disconnects
-that slot's host, deletes its bond, advertises openly and stores the next new
-host that connects in that slot. The other slots keep their connections.
+A slot holds a bond. An empty slot means pairing mode: the pedal advertises
+openly and the next new host that completes bonding becomes that slot's host.
+A slot with a bond accepts only its bonded host; selecting it leaves pairing
+mode. `pair_slot` (or holding the host button for three seconds) clears that
+slot's bond, disconnects its host and enters pairing mode; the other slots keep
+their bonds and connections.
 
 ## Macros
 

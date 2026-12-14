@@ -289,25 +289,18 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	peer_identity(dst, &id);
 	slot = hosts_slot_for(&id);
 
-	if (hosts_pairing_active() && slot < 0) {
-		/*
-		 * Pairing mode: the next new host becomes the active slot's
-		 * host. Hosts of other slots keep their own connections.
-		 */
-		slot = (int)hosts_active();
-		hosts_assign((uint8_t)slot, &id);
-	} else if (slot < 0) {
-		/* New host: put it into the active slot, or the first empty one. */
-		slot = hosts_active();
-		if (hosts_peer_valid((uint8_t)slot)) {
-			slot = hosts_first_empty();
-		}
-		if (slot < 0) {
+	if (slot < 0) {
+		if (!hosts_pairing_active()) {
+			/* Outside pairing only bonded hosts of known slots may join. */
 			(void)bt_conn_disconnect(conn,
 						 BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 			return;
 		}
-		hosts_assign((uint8_t)slot, &id);
+		/*
+		 * Pairing mode: this connection is a candidate for the active
+		 * slot. The peer is stored only after security succeeds.
+		 */
+		slot = (int)hosts_active();
 	}
 
 	if (conns[slot] != NULL) {
@@ -359,13 +352,14 @@ static void security_changed(struct bt_conn *conn, bt_security_t level,
 	if (err == BT_SECURITY_ERR_SUCCESS) {
 		bt_addr_le_t id;
 
-		hosts_pairing_done();
-
 		/* Store the stable identity, not the resolvable private address. */
 		peer_identity(bt_conn_get_dst(conn), &id);
 		for (int i = 0; i < PTT_HOST_COUNT; i++) {
 			if (conns[i] == conn) {
 				hosts_assign((uint8_t)i, &id);
+				if (i == (int)hosts_active()) {
+					hosts_pairing_done();
+				}
 				break;
 			}
 		}
@@ -445,6 +439,8 @@ int ble_init(void)
 	if (err) {
 		return err;
 	}
+
+	hosts_prune_unbonded();
 
 	err = start_advertising();
 	atomic_set(&adv_err, err);

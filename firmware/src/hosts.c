@@ -8,6 +8,9 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/crc.h>
+#include <zephyr/bluetooth/bluetooth.h>
+
+#include <host/keys.h>
 
 #include "ble.h"
 #include "cfg.h"
@@ -195,6 +198,26 @@ void hosts_pair(uint8_t slot)
 	hosts_select(slot);
 	pairing = true;
 	ble_refresh();
+}
+
+void hosts_prune_unbonded(void)
+{
+	for (int i = 0; i < PTT_HOST_COUNT; i++) {
+		bt_addr_le_t peer;
+
+		if (!hosts_peer_valid((uint8_t)i) ||
+		    !hosts_peer((uint8_t)i, &peer)) {
+			continue;
+		}
+
+		if (bt_keys_find_addr(BT_ID_DEFAULT, &peer) == NULL) {
+			state.valid[i] = 0;
+			memset(state.peers[i], 0, sizeof(state.peers[i]));
+		}
+	}
+
+	pairing = !state.valid[state.active];
+	schedule_save(K_SECONDS(5));
 }
 
 void hosts_pairing_done(void)
