@@ -1,0 +1,87 @@
+# Quick start
+
+## 1. Wire the pedal
+
+See `hardware-interface.md` for the full table. In short, on the
+nice!nano-compatible board:
+
+| Signal | Pad | Connection |
+|---|---|---|
+| Footswitch | D1 | switch to GND |
+| Host button | D0 | momentary button to GND |
+| LED 1..3 | D2, D3, D4 | LED anode through 330 ohm to GND |
+| Status LED | D13 | on-board, no wiring |
+
+Internal pull-ups are enabled by the firmware; the buttons only short to GND.
+
+## 2. Flash the firmware
+
+1. Double-press the reset button: a `NRF52BOOT` drive appears.
+2. Copy `ptt-pedal.uf2` to it. The board reboots by itself.
+
+With a running firmware you can also use `pedalctl dfu` and copy the file, or
+let CI produce the UF2.
+
+## 3. Configure over USB
+
+Linux needs the serial group once:
+
+```
+sudo usermod -aG uucp "$USER"    # Arch
+sudo usermod -aG dialout "$USER" # Debian/Ubuntu
+```
+
+Then:
+
+```
+pedalctl info
+pedalctl get > cfg.json
+pedalctl set cfg.json
+pedalctl test
+```
+
+Or start `pedal-gui`, pick the port and press Connect.
+
+## 4. Pair a host
+
+The pedal keeps up to three BLE connections. A slot is paired once:
+
+1. Select the slot in the GUI or with `pedalctl slot N`.
+2. Press and hold the host button for three seconds (fast LED blink), or run
+   `pedalctl pair N`.
+3. On the computer, add the Bluetooth device `PTT Pedal`.
+
+The active slot LED is solid when its host is connected, blinks slowly while
+the pedal advertises to a known host, and blinks fast in pairing mode.
+
+Switching slots does not disconnect the other hosts; reports go only to the
+active slot.
+
+## 5. Macros
+
+A macro is a list of steps, executed by the pedal itself:
+
+```json
+{
+  "press": {"type": "macro", "id": 0},
+  "macros": [{"steps": [
+    {"op": "key", "down": 1, "usage": 4, "mods": 0},
+    {"op": "delay", "ms": 120},
+    {"op": "key", "down": 0, "usage": 4}
+  ]}]
+}
+```
+
+Paste the `macros` array into the GUI's JSON editor and press Apply, or edit
+`cfg.json` and use `pedalctl set`. Step types: `key`, `mouse`, `move`,
+`wheel`, `delay`.
+
+## Troubleshooting
+
+- `Permission denied` on Linux: the serial group is not active in the current
+  session; log in again.
+- The computer forgot the pedal but the pedal still has the bond: the firmware
+  removes the stale bond automatically on an authentication failure; pair
+  again.
+- The pedal is not visible in a scan: it stops advertising while connected to
+  another host; switch to an empty slot or use the host you want to pair.
