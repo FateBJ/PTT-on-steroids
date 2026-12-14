@@ -153,11 +153,13 @@ static const struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
 	BT_DATA_BYTES(BT_DATA_UUID16_ALL,
 		      BT_UUID_16_ENCODE(BT_UUID_HIDS_VAL)),
+	BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME,
+		sizeof(CONFIG_BT_DEVICE_NAME) - 1),
 };
 
 static const struct bt_data sd[] = {
-	BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME,
-		sizeof(CONFIG_BT_DEVICE_NAME) - 1),
+	BT_DATA_BYTES(BT_DATA_UUID16_ALL,
+		      BT_UUID_16_ENCODE(BT_UUID_HIDS_VAL)),
 };
 
 static bool all_slots_connected(void)
@@ -276,7 +278,8 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	dst = bt_conn_get_dst(conn);
 	slot = hosts_slot_for(dst);
 
-	if (hosts_pairing_active() && slot >= 0) {
+	if (slot >= 0 &&
+	    (hosts_pairing_active() || !hosts_peer_valid(hosts_active()))) {
 		/* Pairing mode: wait for a new host, ignore known ones. */
 		(void)bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 		return;

@@ -74,6 +74,7 @@ int hosts_init(void)
 	}
 
 	g_cfg.active_slot = state.active;
+	pairing = !state.valid[state.active];
 
 	return 0;
 }
@@ -142,7 +143,8 @@ void hosts_select(uint8_t slot)
 
 	state.active = slot;
 	g_cfg.active_slot = slot;
-	pairing = false;
+	/* Selecting an empty slot is the same as entering pairing mode. */
+	pairing = !state.valid[slot];
 	schedule_save(K_MSEC(200));
 
 	ble_disconnect_all();

@@ -63,6 +63,10 @@ If the computer was paired to the pedal before, remove the device in its
 Bluetooth settings first (Windows: Remove device, Android: Forget). The pedal
 clears its side of the bond when pairing starts.
 
+Other computers that already know the pedal can reconnect in a loop and keep it
+busy. Remove or block the pedal on them (``bluetoothctl remove`` /
+``bluetoothctl block``) while pairing a new host.
+
 ## 5. Macros
 
 A macro is a list of steps, executed by the pedal itself:

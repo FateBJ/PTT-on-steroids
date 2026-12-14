@@ -75,6 +75,8 @@ cargo build --release --manifest-path app/Cargo.toml
   configuration but not implemented yet.
 - One BLE connection at a time. Switching a slot disconnects the current host;
   the target host normally reconnects by itself.
+- A computer that already knows the pedal may reconnect in a loop and keep it
+  busy; remove or block the pedal on that computer while pairing another host.
 - BLE behaviour is verified on Linux; Windows binaries are built by CI but the
   radio path has not been tested there yet.
 
