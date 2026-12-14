@@ -61,18 +61,32 @@ const uint8_t hid_report_desc[] = {
 	0xC0,             /*   End Collection */
 	0xC0,             /* End Collection */
 
-	/* Consumer control */
+	/* Consumer control: bitmap of 16 common media keys */
 	0x05, 0x0C,       /* Usage Page (Consumer) */
 	0x09, 0x01,       /* Usage (Consumer Control) */
 	0xA1, 0x01,       /* Collection (Application) */
 	0x85, HID_REPORT_ID_CONSUMER,
 	0x15, 0x00,       /*   Logical Minimum (0) */
-	0x26, 0xFF, 0x03, /*   Logical Maximum (1023) */
-	0x19, 0x00,       /*   Usage Minimum (0) */
-	0x2A, 0xFF, 0x03, /*   Usage Maximum (1023) */
-	0x75, 0x10,       /*   Report Size (16) */
-	0x95, 0x01,       /*   Report Count (1) */
-	0x81, 0x00,       /*   Input (Data,Array) */
+	0x25, 0x01,       /*   Logical Maximum (1) */
+	0x75, 0x01,       /*   Report Size (1) */
+	0x95, 0x10,       /*   Report Count (16) */
+	0x09, 0xB5,       /*   Scan Next Track */
+	0x09, 0xB6,       /*   Scan Previous Track */
+	0x09, 0xB7,       /*   Stop */
+	0x09, 0xCD,       /*   Play/Pause */
+	0x09, 0xE2,       /*   Mute */
+	0x09, 0xE9,       /*   Volume Increment */
+	0x09, 0xEA,       /*   Volume Decrement */
+	0x09, 0x6F,       /*   Brightness Increment */
+	0x09, 0x70,       /*   Brightness Decrement */
+	0x0A, 0x81, 0x01, /*   AL Word Processor */
+	0x0A, 0x8A, 0x01, /*   AL Email Reader */
+	0x0A, 0x92, 0x01, /*   AL Calculator */
+	0x0A, 0x94, 0x01, /*   AL Local Machine Browser */
+	0x0A, 0x21, 0x02, /*   AC Search */
+	0x0A, 0x23, 0x02, /*   AC Home */
+	0x0A, 0x24, 0x02, /*   AC Back */
+	0x81, 0x02,       /*   Input (Data,Var,Abs) */
 	0xC0,             /* End Collection */
 };
 

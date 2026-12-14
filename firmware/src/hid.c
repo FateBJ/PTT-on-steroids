@@ -121,9 +121,30 @@ int hid_mouse(uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel)
 	return hid_send(HID_REPORT_ID_MOUSE, report, sizeof(report));
 }
 
+static const uint16_t consumer_usages[16] = {
+	0x0B5, 0x0B6, 0x0B7, 0x0CD, 0x0E2, 0x0E9, 0x0EA, 0x06F,
+	0x070, 0x181, 0x18A, 0x192, 0x194, 0x221, 0x223, 0x224,
+};
+
 int hid_consumer(uint16_t usage)
 {
-	uint8_t report[2] = { (uint8_t)(usage & 0xFF), (uint8_t)(usage >> 8) };
+	uint16_t bits = 0;
+	uint8_t report[2];
+
+	if (usage != 0) {
+		for (int i = 0; i < 16; i++) {
+			if (consumer_usages[i] == usage) {
+				bits |= BIT(i);
+			}
+		}
+
+		if (bits == 0) {
+			return -EINVAL;
+		}
+	}
+
+	report[0] = (uint8_t)(bits & 0xFF);
+	report[1] = (uint8_t)(bits >> 8);
 
 	return hid_send(HID_REPORT_ID_CONSUMER, report, sizeof(report));
 }
