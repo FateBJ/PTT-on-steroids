@@ -93,9 +93,14 @@ pub struct Pedal {
 
 impl Pedal {
     pub fn open(path: &str) -> Result<Self> {
-        let port = serialport::new(path, 115200)
+        let mut port = serialport::new(path, 115200)
             .timeout(Duration::from_millis(100))
             .open()?;
+
+        // A previous program may have closed the port before reading the
+        // last reply; drop anything still queued so command matching stays
+        // aligned.
+        let _ = port.clear(serialport::ClearBuffer::Input);
 
         Ok(Self {
             port,
@@ -129,7 +134,15 @@ impl Pedal {
         line.push('\n');
         self.port.write_all(line.as_bytes())?;
         self.port.flush()?;
-        self.read_json(Duration::from_millis(1200))
+
+        // Skip unsolicited events (connection changes, pedal presses) that
+        // may arrive before the reply.
+        loop {
+            let value = self.read_json(Duration::from_millis(1200))?;
+            if value.get("ev").is_none() {
+                return Ok(value);
+            }
+        }
     }
 
     /// Read one JSON object, skipping diagnostic lines that do not start with `{`.

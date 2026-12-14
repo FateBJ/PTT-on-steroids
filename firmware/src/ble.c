@@ -171,6 +171,17 @@ static bool all_slots_connected(void)
 	return true;
 }
 
+static bool any_conn(void)
+{
+	for (int i = 0; i < PTT_HOST_COUNT; i++) {
+		if (conns[i] != NULL) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 static bool have_peers(void)
 {
 	for (int i = 0; i < PTT_HOST_COUNT; i++) {
@@ -186,8 +197,35 @@ static bool have_peers(void)
 
 static int start_advertising(void)
 {
-	return bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad),
-			       sd, ARRAY_SIZE(sd));
+	bool general = hosts_pairing_active() || !have_peers() ||
+			       !hosts_peer_valid(hosts_active());
+	struct bt_le_adv_param param = BT_LE_ADV_PARAM_INIT(
+		BT_LE_ADV_OPT_CONN, BT_GAP_ADV_FAST_INT_MIN_1,
+		BT_GAP_ADV_FAST_INT_MAX_1, NULL);
+	int err;
+
+	(void)bt_le_filter_accept_list_clear();
+
+	if (!general) {
+		bool ok = true;
+
+		for (int i = 0; i < PTT_HOST_COUNT; i++) {
+			bt_addr_le_t peer;
+
+			if (hosts_peer((uint8_t)i, &peer) &&
+			    bt_le_filter_accept_list_add(&peer) != 0) {
+				ok = false;
+			}
+		}
+
+		if (ok) {
+			param.options |= BT_LE_ADV_OPT_FILTER_CONN;
+		}
+	}
+
+	err = bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
+
+	return err;
 }
 
 static void adv_work_handler(struct k_work *work);
@@ -200,7 +238,7 @@ static void adv_work_handler(struct k_work *work)
 
 	(void)bt_le_adv_stop();
 
-	if (!all_slots_connected()) {
+	if (!any_conn()) {
 		int err = start_advertising();
 
 		atomic_set(&adv_err, (err == -EALREADY) ? 0 : err);
@@ -213,6 +251,16 @@ static void adv_work_handler(struct k_work *work)
 void ble_refresh(void)
 {
 	k_work_reschedule(&adv_work, K_MSEC(100));
+}
+
+void ble_disconnect_all(void)
+{
+	for (int i = 0; i < PTT_HOST_COUNT; i++) {
+		if (conns[i] != NULL) {
+			(void)bt_conn_disconnect(conns[i],
+						 BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		}
+	}
 }
 
 void ble_disconnect_slot(uint8_t slot)
@@ -244,6 +292,12 @@ static void connected(struct bt_conn *conn, uint8_t err)
 
 	dst = bt_conn_get_dst(conn);
 	slot = hosts_slot_for(dst);
+
+	if (hosts_pairing_active() && slot >= 0) {
+		/* Pairing mode: wait for a new host, ignore known ones. */
+		(void)bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		return;
+	}
 
 	if (slot < 0) {
 		/* New host: put it into the active slot, or the first empty one. */

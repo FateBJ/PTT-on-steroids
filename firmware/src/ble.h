@@ -14,6 +14,7 @@ int ble_adv_start(void);
 int ble_adv_error(void);
 void ble_refresh(void);
 void ble_disconnect_slot(uint8_t slot);
+void ble_disconnect_all(void);
 bool ble_connected(void);
 bool ble_slot_connected(uint8_t slot);
 

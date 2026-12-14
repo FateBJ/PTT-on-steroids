@@ -142,8 +142,10 @@ void hosts_select(uint8_t slot)
 
 	state.active = slot;
 	g_cfg.active_slot = slot;
+	pairing = false;
 	schedule_save(K_MSEC(200));
 
+	ble_disconnect_all();
 	ble_refresh();
 }
 
@@ -169,10 +171,11 @@ void hosts_pair(uint8_t slot)
 		return;
 	}
 
-	pairing = true;
-	ble_disconnect_slot(slot);
+	ble_disconnect_all();
 	hosts_clear(slot);
 	hosts_select(slot);
+	pairing = true;
+	ble_refresh();
 }
 
 bool hosts_pairing_active(void)
