@@ -21,6 +21,7 @@
 
 #include "hid_report_desc.h"
 #include "hosts.h"
+#include "proto.h"
 
 static struct bt_conn *conns[PTT_HOST_COUNT];
 static atomic_t adv_err;
@@ -185,32 +186,8 @@ static bool have_peers(void)
 
 static int start_advertising(void)
 {
-	struct bt_le_adv_param param = BT_LE_ADV_PARAM_INIT(
-		BT_LE_ADV_OPT_CONN, BT_GAP_ADV_FAST_INT_MIN_1,
-		BT_GAP_ADV_FAST_INT_MAX_1, NULL);
-	bool filtered = have_peers() && !hosts_pairing_active();
-	int err;
-
-	(void)bt_le_filter_accept_list_clear();
-
-	if (filtered) {
-		for (int i = 0; i < PTT_HOST_COUNT; i++) {
-			bt_addr_le_t peer;
-
-			if (hosts_peer((uint8_t)i, &peer) &&
-			    bt_le_filter_accept_list_add(&peer) != 0) {
-				filtered = false;
-			}
-		}
-	}
-
-	if (filtered) {
-		param.options |= BT_LE_ADV_OPT_FILTER_CONN;
-	}
-
-	err = bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
-
-	return err;
+	return bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad),
+			       sd, ARRAY_SIZE(sd));
 }
 
 static void adv_work_handler(struct k_work *work);
@@ -236,6 +213,14 @@ static void adv_work_handler(struct k_work *work)
 void ble_refresh(void)
 {
 	k_work_reschedule(&adv_work, K_MSEC(100));
+}
+
+void ble_disconnect_slot(uint8_t slot)
+{
+	if (slot < PTT_HOST_COUNT && conns[slot] != NULL) {
+		(void)bt_conn_disconnect(conns[slot],
+					 BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	}
 }
 
 int ble_adv_start(void)
@@ -279,6 +264,8 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	}
 	conns[slot] = bt_conn_ref(conn);
 
+	proto_event_conn(1, 0);
+
 	if (bt_conn_get_security(conn) < BT_SECURITY_L2) {
 		(void)bt_conn_set_security(conn, BT_SECURITY_L2);
 	}
@@ -297,13 +284,27 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 		}
 	}
 
+	proto_event_conn(0, reason);
+
 	hosts_flush();
 	ble_refresh();
+}
+
+static void security_changed(struct bt_conn *conn, bt_security_t level,
+			     enum bt_security_err err)
+{
+	ARG_UNUSED(level);
+
+	/* The host may have forgotten the bond while ours is still stored. */
+	if (err == BT_SECURITY_ERR_AUTH_FAIL) {
+		(void)bt_unpair(BT_ID_DEFAULT, bt_conn_get_dst(conn));
+	}
 }
 
 BT_CONN_CB_DEFINE(conn_callbacks) = {
 	.connected = connected,
 	.disconnected = disconnected,
+	.security_changed = security_changed,
 };
 
 static void auth_cancel(struct bt_conn *conn)

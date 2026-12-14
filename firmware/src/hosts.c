@@ -170,6 +170,7 @@ void hosts_pair(uint8_t slot)
 	}
 
 	pairing = true;
+	ble_disconnect_slot(slot);
 	hosts_clear(slot);
 	hosts_select(slot);
 }

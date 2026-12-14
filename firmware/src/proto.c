@@ -22,6 +22,7 @@
 #include "cfg.h"
 #include "hid.h"
 #include "hosts.h"
+#include "panel.h"
 #include "store.h"
 #include "usb.h"
 
@@ -91,17 +92,18 @@ static void send_line(const char *line)
 
 static void send_info(void)
 {
-	char out[224];
+	char out[256];
 
 	snprintf(out, sizeof(out),
 		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.2.0\","
 		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
 		 "\"ready\":%d,\"ble\":%d,\"ble_err\":%d,\"conn\":%d,"
 		 "\"tx\":%d,\"adv_err\":%d,\"slot\":%u,"
-		 "\"caps\":[\"hid\",\"usb\",\"ble\",\"cdc\",\"cfg\"]}",
+		 "\"btn\":%d,\"pairing\":%d,\"caps\":[\"hid\",\"usb\",\"ble\",\"cdc\",\"cfg\"]}",
 		 hid_err == 0 ? 1 : 0, hid_err, hid_ready() ? 1 : 0,
 		 ble_err == 0 ? 1 : 0, ble_err, ble_connected() ? 1 : 0,
-		 hid_get_transport(), ble_adv_error(), g_cfg.active_slot);
+		 hid_get_transport(), ble_adv_error(), g_cfg.active_slot,
+		 panel_button_pressed() ? 1 : 0, hosts_pairing_active() ? 1 : 0);
 	send_line(out);
 }
 
@@ -355,6 +357,15 @@ static void proto_thread(void *a, void *b, void *c)
 			send_err("line_too_long");
 		}
 	}
+}
+
+void proto_event_conn(int up, int reason)
+{
+	char out[96];
+
+	snprintf(out, sizeof(out),
+		 "{\"ev\":\"conn\",\"up\":%d,\"reason\":%d}", up, reason);
+	send_line(out);
 }
 
 void proto_event_pedal(bool is_pressed)

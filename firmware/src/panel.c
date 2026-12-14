@@ -19,9 +19,11 @@
 
 #define POLL_MS      10
 #define DEBOUNCE_MS  20
-#define LONG_PRESS_MS 2000
+#define PAIR_HOLD_MS 3000
 
 static const struct device *const gpio = DEVICE_DT_GET(BTN_NODE);
+
+static bool btn_pressed;
 
 static const struct gpio_dt_spec leds[PTT_HOST_COUNT] = {
 	GPIO_DT_SPEC_GET(DT_ALIAS(led_slot1), gpios),
@@ -33,6 +35,7 @@ static void panel_thread(void *a, void *b, void *c)
 {
 	bool last = false;
 	bool stable = false;
+	bool long_fired = false;
 	uint32_t stable_ms = 0;
 	uint32_t held_ms = 0;
 	uint32_t tick = 0;
@@ -51,6 +54,8 @@ static void panel_thread(void *a, void *b, void *c)
 	while (true) {
 		bool raw = gpio_pin_get(gpio, BTN_PIN) > 0;
 
+		btn_pressed = raw;
+
 		if (raw != last) {
 			last = raw;
 			stable_ms = 0;
@@ -60,16 +65,23 @@ static void panel_thread(void *a, void *b, void *c)
 				stable = raw;
 				if (raw) {
 					held_ms = 0;
-				} else if (held_ms >= LONG_PRESS_MS) {
-					hosts_pair(hosts_active());
-				} else if (held_ms >= 50) {
-					hosts_next();
+					long_fired = false;
+				} else {
+					if (!long_fired && held_ms >= 50) {
+						hosts_next();
+					}
+					long_fired = false;
+					held_ms = 0;
 				}
 			}
 		}
 
 		if (stable) {
 			held_ms += POLL_MS;
+			if (!long_fired && held_ms >= PAIR_HOLD_MS) {
+				long_fired = true;
+				hosts_pair(hosts_active());
+			}
 		}
 
 		bool connected = ble_connected();
@@ -96,6 +108,11 @@ static void panel_thread(void *a, void *b, void *c)
 		tick += POLL_MS;
 		k_msleep(POLL_MS);
 	}
+}
+
+bool panel_button_pressed(void)
+{
+	return btn_pressed;
 }
 
 K_THREAD_DEFINE(panel_thread_id, 2048, panel_thread, NULL, NULL, NULL, 5, 0, 0);

@@ -13,6 +13,7 @@ int ble_init(void);
 int ble_adv_start(void);
 int ble_adv_error(void);
 void ble_refresh(void);
+void ble_disconnect_slot(uint8_t slot);
 bool ble_connected(void);
 
 /* Send an input report over HOGP; data does not include the report ID. */
