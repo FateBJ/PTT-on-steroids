@@ -1846,6 +1846,12 @@ impl eframe::App for App {
                     match self.main_tab {
                         MainTab::Action => {
             ui.add_enabled_ui(self.pedal.is_some(), |ui| {
+                let header_before = (
+                    self.cfg.name.clone(),
+                    self.cfg.debounce_ms,
+                    self.cfg.max_hold_ms,
+                );
+
                 ui.horizontal(|ui| {
                     ui.label(tr(self.lang, "Имя", "Name"));
                     ui.add(egui::TextEdit::singleline(&mut self.cfg.name).desired_width(160.0));
@@ -1869,6 +1875,15 @@ impl eframe::App for App {
                     }
                     ui.weak(tr(self.lang, "0 — без ограничения", "0 — unlimited"));
                 });
+
+                if (
+                    self.cfg.name.clone(),
+                    self.cfg.debounce_ms,
+                    self.cfg.max_hold_ms,
+                ) != header_before
+                {
+                    self.schedule_apply();
+                }
 
                 ui.add_space(6.0);
                 let press_before = self.cfg.press.to_json();
