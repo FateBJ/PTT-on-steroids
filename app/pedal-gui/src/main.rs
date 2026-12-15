@@ -1919,8 +1919,8 @@ impl eframe::App for App {
                         ));
                         ui.label(tr(
                             self.lang,
-                            "Шаги выполняются по порядку. Нажатые клавиши и кнопки остаются нажатыми до шага с down:0; в конце макроса всё отпускается. Отпускание педали останавливает макрос.",
-                            "Steps run in order. Keys and buttons stay pressed until a step with down:0; at the end of the macro everything is released. Releasing the pedal stops the macro.",
+                            "Шаги выполняются по порядку. Нажатые клавиши и кнопки остаются нажатыми до шага с down:0; в конце макроса всё отпускается. Нажатие педали запускает макрос, и он выполняется до конца; отпускание педали его не останавливает.",
+                            "Steps run in order. Keys and buttons stay pressed until a step with down:0; at the end of the macro everything is released. Pressing the pedal starts the macro and it runs to the end; releasing the pedal does not stop it.",
                         ));
                         ui.label(tr(
                             self.lang,

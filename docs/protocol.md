@@ -105,7 +105,9 @@ The configuration carries one macro with up to 64 steps. An action of type
 | `delay` | `ms` | wait, 0..60000 ms |
 
 A macro runs in its own thread, keeps the keys it pressed, and releases
-everything when it finishes, is stopped, or the pedal is released.
+everything when it finishes (or is stopped with `macro_stop`). A pedal press
+starts it and it runs to the end, including delays; releasing the pedal does
+not stop it.
 
 ## Bonds
 

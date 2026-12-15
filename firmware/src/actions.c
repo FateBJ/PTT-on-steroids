@@ -31,9 +31,11 @@ static void apply(const action_t *a, bool down)
 	case ACTION_MACRO:
 		if (down) {
 			macro_start(&g_cfg.macros[a->param]);
-		} else {
-			macro_stop();
 		}
+		/*
+		 * Do not stop the macro when the pedal is released: a press
+		 * starts it and the macro runs to the end, including delays.
+		 */
 		break;
 	default:
 		break;
