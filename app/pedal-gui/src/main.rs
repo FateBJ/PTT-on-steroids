@@ -133,6 +133,7 @@ fn key_name(usage: u32) -> String {
         .unwrap_or_else(|| format!("HID {usage}"))
 }
 
+#[allow(dead_code)]
 fn egui_key_usage(key: egui::Key) -> Option<u32> {
     use egui::Key::*;
 
@@ -161,24 +162,6 @@ fn egui_key_usage(key: egui::Key) -> Option<u32> {
     })
 }
 
-fn egui_mods(mods: &egui::Modifiers) -> u32 {
-    let mut bits = 0;
-
-    if mods.ctrl {
-        bits |= 0x01;
-    }
-    if mods.shift {
-        bits |= 0x02;
-    }
-    if mods.alt {
-        bits |= 0x04;
-    }
-    if mods.command && !mods.ctrl {
-        bits |= 0x08;
-    }
-
-    bits
-}
 
 const MAX_MACROS: usize = 1;
 const MAX_STEPS: usize = 64;
@@ -527,18 +510,6 @@ fn macro_add_mouse(steps: &mut Vec<MacroStep>, button: u8, mode: MacroMode) -> b
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ActionRequest {
-    Capture,
-    Pick,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ActionTarget {
-    Press,
-    Release,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum ServiceTab {
     Device,
     Settings,
@@ -706,9 +677,6 @@ struct App {
     macros_text: String,
     status: String,
     log: Vec<String>,
-    capture: Option<ActionTarget>,
-    key_picker: Option<ActionTarget>,
-    key_query: String,
     confirm: Option<ServiceAction>,
     service_open: bool,
     service_tab: ServiceTab,
@@ -743,9 +711,6 @@ impl App {
             macros_text: "[]".to_string(),
             status: String::new(),
             log: Vec::new(),
-            capture: None,
-            key_picker: None,
-            key_query: String::new(),
             confirm: None,
             macro_open: std::env::var("PTT_GUI_MACRO").is_ok(),
             reconnect_at: None,
@@ -1178,55 +1143,6 @@ impl App {
         )
     }
 
-    fn handle_capture(&mut self, ctx: &egui::Context) {
-        let Some(target) = self.capture else {
-            return;
-        };
-        let mut captured: Option<Option<(u32, u32)>> = None;
-
-        ctx.input(|input| {
-            for event in &input.events {
-                if let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } = event
-                {
-                    if *key == egui::Key::Escape && modifiers.is_none() {
-                        captured = Some(None);
-                        break;
-                    }
-                    if let Some(usage) = egui_key_usage(*key) {
-                        captured = Some(Some((usage, egui_mods(modifiers))));
-                        break;
-                    }
-                }
-            }
-        });
-
-        let Some(captured) = captured else {
-            return;
-        };
-
-        match captured {
-            Some((usage, mods)) => {
-                let action = match target {
-                    ActionTarget::Press => &mut self.cfg.press,
-                    ActionTarget::Release => &mut self.cfg.release,
-                };
-
-                action.kind = ActionKind::Key;
-                action.usage = usage;
-                action.mods = mods;
-                self.log(format!("captured {} ({usage})", key_name(usage)));
-            }
-            None => self.log("capture cancelled"),
-        }
-
-        self.capture = None;
-    }
-
     fn run_service(&mut self, action: ServiceAction) {
         match action {
             ServiceAction::Dfu => {
@@ -1278,6 +1194,82 @@ impl App {
                     });
             }
 
+    }
+
+    fn help_ui(&mut self, ui: &mut egui::Ui) {
+                        ui.weak(tr(
+                            self.lang,
+                            "Проще всего собирать макрос кликами в визуальном редакторе: клавиатура, кнопки мыши, паузы, движение и колесо; список шагов можно очистить или удалить шаг по одному. JSON ниже — для точной ручной настройки.",
+                            "The easiest way is to click keys in the visual editor: keyboard, mouse buttons, delays, movement and wheel; the step list can be cleared or edited step by step. The JSON below is for manual fine-tuning.",
+                        ));
+                        ui.add_space(6.0);
+                        ui.label(tr(
+                            self.lang,
+                            "Макрос — это JSON-массив из одного объекта:\n[{\"steps\": [ ... ]}]\nДо 64 шагов; шаг — объект с полем \"op\":",
+                            "A macro is a JSON array with one object:\n[{\"steps\": [ ... ]}]\nUp to 64 steps; every step is an object with an \"op\" field:",
+                        ));
+                        ui.add_space(6.0);
+                        ui.monospace(tr(
+                            self.lang,
+                            "key   {\"op\":\"key\",\"down\":1|0,\"usage\":0..255,\"mods\":0..255}\nmouse {\"op\":\"mouse\",\"down\":1|0,\"button\":1..5}\nmove  {\"op\":\"move\",\"dx\":-127..127,\"dy\":-127..127}\nwheel {\"op\":\"wheel\",\"delta\":-127..127}\ndelay {\"op\":\"delay\",\"ms\":0..60000}",
+                            "key   {\"op\":\"key\",\"down\":1|0,\"usage\":0..255,\"mods\":0..255}\nmouse {\"op\":\"mouse\",\"down\":1|0,\"button\":1..5}\nmove  {\"op\":\"move\",\"dx\":-127..127,\"dy\":-127..127}\nwheel {\"op\":\"wheel\",\"delta\":-127..127}\ndelay {\"op\":\"delay\",\"ms\":0..60000}",
+                        ));
+                        ui.add_space(6.0);
+                        ui.label(tr(
+                            self.lang,
+                            "down — 1 нажать, 0 отпустить. usage — HID-код клавиши (4 = A, 104 = F13, 30 = 1). mods — биты: 1 Ctrl, 2 Shift, 4 Alt, 8 Gui; 16/32/64/128 — правые Ctrl/Shift/Alt/Gui.",
+                            "down — 1 press, 0 release. usage — HID key code (4 = A, 104 = F13, 30 = 1). mods — bits: 1 Ctrl, 2 Shift, 4 Alt, 8 Gui; 16/32/64/128 are the right Ctrl/Shift/Alt/Gui.",
+                        ));
+                        ui.label(tr(
+                            self.lang,
+                            "Шаги выполняются по порядку. Нажатые клавиши и кнопки остаются нажатыми до шага с down:0; в конце макроса всё отпускается. Нажатие педали запускает макрос, и он выполняется до конца; отпускание педали его не останавливает.",
+                            "Steps run in order. Keys and buttons stay pressed until a step with down:0; at the end of the macro everything is released. Pressing the pedal starts the macro and it runs to the end; releasing the pedal does not stop it.",
+                        ));
+                        ui.label(tr(
+                            self.lang,
+                            "Нажми «Начать редактирование», измени шаги и затем «Закончить и сохранить» — макрос уйдёт в память педали. Галочка «нажатие педали запускает макрос» назначит его на нажатие педали.",
+                            "Press Start editing, change the steps and then Finish and save — the macro is written to the pedal. The checkbox 'pedal press runs the macro' assigns it to the pedal press.",
+                        ));
+                        ui.add_space(6.0);
+                        ui.label(tr(self.lang, "Пример / Example:", "Example:"));
+                        ui.monospace(tr(
+                            self.lang,
+                            "[{\"steps\":[\n  {\"op\":\"key\",\"down\":1,\"usage\":4,\"mods\":0},\n  {\"op\":\"delay\",\"ms\":120},\n  {\"op\":\"key\",\"down\":0,\"usage\":4},\n  {\"op\":\"mouse\",\"down\":1,\"button\":1},\n  {\"op\":\"mouse\",\"down\":0,\"button\":1}\n]}]",
+                            "[{\"steps\":[\n  {\"op\":\"key\",\"down\":1,\"usage\":4,\"mods\":0},\n  {\"op\":\"delay\",\"ms\":120},\n  {\"op\":\"key\",\"down\":0,\"usage\":4},\n  {\"op\":\"mouse\",\"down\":1,\"button\":1},\n  {\"op\":\"mouse\",\"down\":0,\"button\":1}\n]}]",
+                        ));
+    }
+
+    fn service_window_ui(&mut self, ui: &mut egui::Ui) {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(
+                            &mut self.service_tab,
+                            ServiceTab::Device,
+                            tr(self.lang, "Устройство", "Device"),
+                        );
+                        ui.selectable_value(
+                            &mut self.service_tab,
+                            ServiceTab::Settings,
+                            tr(self.lang, "Настройки", "Settings"),
+                        );
+                        ui.selectable_value(
+                            &mut self.service_tab,
+                            ServiceTab::Hosts,
+                            tr(self.lang, "Хосты", "Hosts"),
+                        );
+                        ui.selectable_value(
+                            &mut self.service_tab,
+                            ServiceTab::Log,
+                            tr(self.lang, "Журнал", "Log"),
+                        );
+                    });
+                    ui.separator();
+
+                    match self.service_tab {
+                        ServiceTab::Device => self.service_device_ui(ui),
+                        ServiceTab::Settings => self.service_settings_ui(ui),
+                        ServiceTab::Hosts => self.service_hosts_ui(ui),
+                        ServiceTab::Log => self.service_log_ui(ui),
+                    }
     }
 
     fn macro_editor_ui(&mut self, ui: &mut egui::Ui) {
@@ -2065,8 +2057,7 @@ fn action_ui(
     label: &str,
     action: &mut ActionForm,
     keyboard_ru: bool,
-) -> Option<ActionRequest> {
-    let mut request = None;
+) {
 
     ui.horizontal(|ui| {
         ui.label(label);
@@ -2130,7 +2121,6 @@ fn action_ui(
     }
 
     ui.separator();
-    request
 }
 
 
@@ -2143,7 +2133,6 @@ impl eframe::App for App {
         } else {
             egui::Visuals::light()
         });
-        self.handle_capture(ctx);
 
         if self.pedal.is_none() {
             if let Some(at) = self.reconnect_at {
@@ -2314,38 +2303,22 @@ impl eframe::App for App {
                 });
 
                 ui.add_space(6.0);
-                if let Some(request) = App::action_ui(
+                App::action_ui(
                     self.lang,
                     ui,
                     "press",
                     tr(self.lang, "Действие при нажатии", "Action on press"),
                     &mut self.cfg.press,
                     self.keyboard_ru,
-                ) {
-                    match request {
-                        ActionRequest::Capture => self.capture = Some(ActionTarget::Press),
-                        ActionRequest::Pick => {
-                            self.key_picker = Some(ActionTarget::Press);
-                            self.key_query.clear();
-                        }
-                    }
-                }
-                if let Some(request) = App::action_ui(
+                );
+                App::action_ui(
                     self.lang,
                     ui,
                     "release",
                     tr(self.lang, "Действие при отпускании", "Action on release"),
                     &mut self.cfg.release,
                     self.keyboard_ru,
-                ) {
-                    match request {
-                        ActionRequest::Capture => self.capture = Some(ActionTarget::Release),
-                        ActionRequest::Pick => {
-                            self.key_picker = Some(ActionTarget::Release);
-                            self.key_query.clear();
-                        }
-                    }
-                }
+                );
                             let action_check = check_macros(&self.macros_text, self.lang);
                             let can_apply = action_check.json_error.is_none()
                                 && action_check.problems.is_empty();
@@ -2371,204 +2344,126 @@ impl eframe::App for App {
 
 
         if self.macro_open {
-            let mut open = self.macro_open;
+            let mut close_viewport = false;
+            let title = tr(self.lang, "Редактор макроса", "Macro editor").to_string();
+            let builder = egui::ViewportBuilder::default()
+                .with_title(title)
+                .with_inner_size([760.0, 700.0])
+                .with_min_inner_size([520.0, 400.0])
+                .with_resizable(true);
 
-            egui::Window::new(tr(self.lang, "Редактор макроса", "Macro editor"))
-                .open(&mut open)
-                .default_width(760.0)
-                .default_height(700.0)
-                .resizable(true)
-                .collapsible(false)
-                .show(ctx, |ui| {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        self.macro_editor_ui(ui);
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("ptt_macro"),
+                builder,
+                |ctx, _class| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            self.macro_editor_ui(ui);
+                        });
                     });
-                });
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        close_viewport = true;
+                    }
+                },
+            );
 
-            self.macro_open = open;
+            if close_viewport {
+                self.macro_open = false;
+            }
         }
 
         if self.help_open {
-            let mut open = self.help_open;
+            let mut close_viewport = false;
+            let title = tr(self.lang, "Помощь: макросы", "Help: macros").to_string();
+            let builder = egui::ViewportBuilder::default()
+                .with_title(title)
+                .with_inner_size([640.0, 480.0])
+                .with_min_inner_size([420.0, 320.0])
+                .with_resizable(true);
 
-            egui::Window::new(tr(self.lang, "Помощь: макросы", "Help: macros"))
-                .open(&mut open)
-                .default_width(640.0)
-                .default_height(480.0)
-                .resizable(true)
-                .collapsible(false)
-                .show(ctx, |ui| {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        ui.weak(tr(
-                            self.lang,
-                            "Проще всего собирать макрос кликами в визуальном редакторе: клавиатура, кнопки мыши, паузы, движение и колесо; список шагов можно очистить или удалить шаг по одному. JSON ниже — для точной ручной настройки.",
-                            "The easiest way is to click keys in the visual editor: keyboard, mouse buttons, delays, movement and wheel; the step list can be cleared or edited step by step. The JSON below is for manual fine-tuning.",
-                        ));
-                        ui.add_space(6.0);
-                        ui.label(tr(
-                            self.lang,
-                            "Макрос — это JSON-массив из одного объекта:\n[{\"steps\": [ ... ]}]\nДо 64 шагов; шаг — объект с полем \"op\":",
-                            "A macro is a JSON array with one object:\n[{\"steps\": [ ... ]}]\nUp to 64 steps; every step is an object with an \"op\" field:",
-                        ));
-                        ui.add_space(6.0);
-                        ui.monospace(tr(
-                            self.lang,
-                            "key   {\"op\":\"key\",\"down\":1|0,\"usage\":0..255,\"mods\":0..255}\nmouse {\"op\":\"mouse\",\"down\":1|0,\"button\":1..5}\nmove  {\"op\":\"move\",\"dx\":-127..127,\"dy\":-127..127}\nwheel {\"op\":\"wheel\",\"delta\":-127..127}\ndelay {\"op\":\"delay\",\"ms\":0..60000}",
-                            "key   {\"op\":\"key\",\"down\":1|0,\"usage\":0..255,\"mods\":0..255}\nmouse {\"op\":\"mouse\",\"down\":1|0,\"button\":1..5}\nmove  {\"op\":\"move\",\"dx\":-127..127,\"dy\":-127..127}\nwheel {\"op\":\"wheel\",\"delta\":-127..127}\ndelay {\"op\":\"delay\",\"ms\":0..60000}",
-                        ));
-                        ui.add_space(6.0);
-                        ui.label(tr(
-                            self.lang,
-                            "down — 1 нажать, 0 отпустить. usage — HID-код клавиши (4 = A, 104 = F13, 30 = 1). mods — биты: 1 Ctrl, 2 Shift, 4 Alt, 8 Gui; 16/32/64/128 — правые Ctrl/Shift/Alt/Gui.",
-                            "down — 1 press, 0 release. usage — HID key code (4 = A, 104 = F13, 30 = 1). mods — bits: 1 Ctrl, 2 Shift, 4 Alt, 8 Gui; 16/32/64/128 are the right Ctrl/Shift/Alt/Gui.",
-                        ));
-                        ui.label(tr(
-                            self.lang,
-                            "Шаги выполняются по порядку. Нажатые клавиши и кнопки остаются нажатыми до шага с down:0; в конце макроса всё отпускается. Нажатие педали запускает макрос, и он выполняется до конца; отпускание педали его не останавливает.",
-                            "Steps run in order. Keys and buttons stay pressed until a step with down:0; at the end of the macro everything is released. Pressing the pedal starts the macro and it runs to the end; releasing the pedal does not stop it.",
-                        ));
-                        ui.label(tr(
-                            self.lang,
-                            "Нажми «Начать редактирование», измени шаги и затем «Закончить и сохранить» — макрос уйдёт в память педали. Галочка «нажатие педали запускает макрос» назначит его на нажатие педали.",
-                            "Press Start editing, change the steps and then Finish and save — the macro is written to the pedal. The checkbox 'pedal press runs the macro' assigns it to the pedal press.",
-                        ));
-                        ui.add_space(6.0);
-                        ui.label(tr(self.lang, "Пример / Example:", "Example:"));
-                        ui.monospace(tr(
-                            self.lang,
-                            "[{\"steps\":[\n  {\"op\":\"key\",\"down\":1,\"usage\":4,\"mods\":0},\n  {\"op\":\"delay\",\"ms\":120},\n  {\"op\":\"key\",\"down\":0,\"usage\":4},\n  {\"op\":\"mouse\",\"down\":1,\"button\":1},\n  {\"op\":\"mouse\",\"down\":0,\"button\":1}\n]}]",
-                            "[{\"steps\":[\n  {\"op\":\"key\",\"down\":1,\"usage\":4,\"mods\":0},\n  {\"op\":\"delay\",\"ms\":120},\n  {\"op\":\"key\",\"down\":0,\"usage\":4},\n  {\"op\":\"mouse\",\"down\":1,\"button\":1},\n  {\"op\":\"mouse\",\"down\":0,\"button\":1}\n]}]",
-                        ));
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("ptt_help"),
+                builder,
+                |ctx, _class| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            self.help_ui(ui);
+                        });
                     });
-                });
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        close_viewport = true;
+                    }
+                },
+            );
 
-            self.help_open = open;
+            if close_viewport {
+                self.help_open = false;
+            }
         }
 
         if self.service_open {
-            let mut open = self.service_open;
+            let mut close_viewport = false;
+            let title = tr(self.lang, "Сервис", "Service").to_string();
+            let builder = egui::ViewportBuilder::default()
+                .with_title(title)
+                .with_inner_size([640.0, 520.0])
+                .with_min_inner_size([420.0, 360.0])
+                .with_resizable(true);
 
-            egui::Window::new(tr(self.lang, "Сервис", "Service"))
-                .open(&mut open)
-                .default_width(640.0)
-                .default_height(520.0)
-                .resizable(true)
-                .collapsible(false)
-                .show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(
-                            &mut self.service_tab,
-                            ServiceTab::Device,
-                            tr(self.lang, "Устройство", "Device"),
-                        );
-                        ui.selectable_value(
-                            &mut self.service_tab,
-                            ServiceTab::Settings,
-                            tr(self.lang, "Настройки", "Settings"),
-                        );
-                        ui.selectable_value(
-                            &mut self.service_tab,
-                            ServiceTab::Hosts,
-                            tr(self.lang, "Хосты", "Hosts"),
-                        );
-                        ui.selectable_value(
-                            &mut self.service_tab,
-                            ServiceTab::Log,
-                            tr(self.lang, "Журнал", "Log"),
-                        );
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("ptt_service"),
+                builder,
+                |ctx, _class| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        self.service_window_ui(ui);
                     });
-                    ui.separator();
-
-                    match self.service_tab {
-                        ServiceTab::Device => self.service_device_ui(ui),
-                        ServiceTab::Settings => self.service_settings_ui(ui),
-                        ServiceTab::Hosts => self.service_hosts_ui(ui),
-                        ServiceTab::Log => self.service_log_ui(ui),
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        close_viewport = true;
                     }
-                });
+                },
+            );
 
-            self.service_open = open;
-        }
-
-        if let Some(target) = self.key_picker {
-            let mut open = true;
-
-            egui::Window::new(tr(self.lang, "Выбор клавиши", "Choose a key"))
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(true)
-                .default_width(340.0)
-                .show(ctx, |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.key_query)
-                            .hint_text(tr(self.lang, "поиск", "search")),
-                    );
-                    ui.separator();
-                    egui::ScrollArea::vertical()
-                        .max_height(300.0)
-                        .show(ui, |ui| {
-                            let query = self.key_query.trim().to_lowercase();
-
-                            for (name, usage) in KEYS {
-                                if !query.is_empty()
-                                    && !name.to_lowercase().contains(&query)
-                                    && !usage.to_string().contains(&query)
-                                {
-                                    continue;
-                                }
-
-                                if ui
-                                    .selectable_label(false, format!("{name}  ({usage})"))
-                                    .clicked()
-                                {
-                                    let action = match target {
-                                        ActionTarget::Press => &mut self.cfg.press,
-                                        ActionTarget::Release => &mut self.cfg.release,
-                                    };
-
-                                    action.kind = ActionKind::Key;
-                                    action.usage = *usage;
-                                                        self.key_picker = None;
-                                }
-                            }
-                        });
-                });
-
-            if !open {
-                self.key_picker = None;
+            if close_viewport {
+                self.service_open = false;
             }
         }
 
         if let Some(action) = self.confirm {
-            egui::Window::new(tr(self.lang, "Подтверждение", "Confirm"))
-                .collapsible(false)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.label(confirm_text(self.lang, action));
-                    ui.horizontal(|ui| {
-                        if ui.button(tr(self.lang, "Да", "Yes")).clicked() {
-                            self.confirm = None;
-                            self.run_service(action);
-                        }
-                        if ui.button(tr(self.lang, "Отмена", "Cancel")).clicked() {
-                            self.confirm = None;
-                        }
+            let mut close_viewport = false;
+            let title = tr(self.lang, "Подтверждение", "Confirm").to_string();
+            let builder = egui::ViewportBuilder::default()
+                .with_title(title)
+                .with_inner_size([380.0, 160.0])
+                .with_min_inner_size([300.0, 120.0])
+                .with_resizable(false);
+
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("ptt_confirm"),
+                builder,
+                |ctx, _class| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.label(confirm_text(self.lang, action));
+                        ui.horizontal(|ui| {
+                            if ui.button(tr(self.lang, "Да", "Yes")).clicked() {
+                                self.confirm = None;
+                                self.run_service(action);
+                            }
+                            if ui.button(tr(self.lang, "Отмена", "Cancel")).clicked() {
+                                self.confirm = None;
+                            }
+                        });
                     });
-                });
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        close_viewport = true;
+                    }
+                },
+            );
+
+            if close_viewport {
+                self.confirm = None;
+            }
         }
 
-        if self.capture.is_some() {
-            egui::Window::new(tr(self.lang, "Захват клавиши", "Key capture"))
-                .collapsible(false)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.label(tr(
-                        self.lang,
-                        "Нажмите нужную клавишу или комбинацию. Esc — отмена.",
-                        "Press the key or combination. Esc cancels.",
-                    ));
-                });
-        }
     }
 }
 

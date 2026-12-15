@@ -52,7 +52,9 @@ RU/EN and dark/light themes. Start it with a port argument (`pedal-gui /dev/ttyA
 to connect immediately; the host list shows a pairing-mode hint when the active
 slot is empty. ![Mouse action](../docs/images/mouse-action.png)
 
-The Service menu (top bar) opens a Service window with four tabs — device
+The Help, Service and Macro windows are independent native windows (they can
+be moved outside the main window). The Service menu (top bar) opens a Service
+window with four tabs — device
 information (firmware, radio, counters, security state), settings (port,
 device name, debounce), host slots (select/pair/unpair/refresh) and the log —
 and also holds DFU, a new BLE
