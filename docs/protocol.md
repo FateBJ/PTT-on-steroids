@@ -46,7 +46,7 @@ commands except `hello` and `info`.
 | `hosts` | — | `{"ok":true,"active":0,"peers":["aa:bb:...","",""]}` |
 | `test` | — | taps the configured press action (starts a macro) |
 | `run_macro` | `id` 0..3 | starts a macro without the pedal |
-| `new_id` | — | delete all bonds and the stored IRK, then reboot; the pedal comes back as a new BLE device |
+| `new_id` | — | delete all bonds and the stored IRK, then reboot; every host must be paired again |
 | `transport` | `value`: `auto`, `usb` or `ble` | `{"ok":true}` |
 | `adv` | — | restarts advertising, returns the stop/start codes |
 | `btaddr` | — | local BLE address and controller state |

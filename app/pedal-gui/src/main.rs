@@ -687,8 +687,8 @@ impl eframe::App for App {
             egui::CollapsingHeader::new(tr(self.lang, "Сервис", "Service")).show(ui, |ui| {
                 ui.weak(tr(
                     self.lang,
-                    "Новый BLE ID стирает все бонды и адрес: педаль перезагрузится, все хосты нужно спарить заново.",
-                    "A new BLE identity clears all bonds and the address: the pedal reboots and every host must be paired again.",
+                    "Новый BLE ID стирает все бонды и IRK: педаль перезагрузится, все хосты нужно спарить заново. Если хост всё равно не подключается — забудь устройство и на нём.",
+                    "A new BLE identity clears all bonds and the IRK: the pedal reboots and every host must be paired again. If a host still refuses, forget the device on that host too.",
                 ));
                 if ui
                     .button(tr(self.lang, "Новый BLE ID", "New BLE identity"))
