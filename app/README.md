@@ -34,7 +34,8 @@ pedalctl dfu
 
 `pedal-gui` is the desktop configurator: device selection, press/release
 action editor with a key picker (choose from a searchable list or capture the
-key combination by pressing it; changes to the action are saved to the pedal
+key combination by pressing it) and a clickable mouse diagram with labelled
+buttons for mouse actions; changes to the action are saved to the pedal
 automatically, and macro actions can reference macros 1..4), host slots with
 select/pair/unpair buttons,
 macros JSON editor with live limit checks (one macro, up to 64 steps,

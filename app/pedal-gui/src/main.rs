@@ -1424,6 +1424,147 @@ impl App {
         self.log("ports refreshed");
     }
 
+fn mouse_button_name(lang: Lang, button: u32) -> &'static str {
+    match (button, lang) {
+        (1, Lang::Ru) => "ЛКМ",
+        (1, Lang::En) => "LMB",
+        (2, Lang::Ru) => "СКМ",
+        (2, Lang::En) => "MMB",
+        (3, Lang::Ru) => "ПКМ",
+        (3, Lang::En) => "RMB",
+        (4, Lang::Ru) => "Назад",
+        (4, Lang::En) => "Back",
+        (5, Lang::Ru) => "Вперёд",
+        (5, Lang::En) => "Forward",
+        _ => "?",
+    }
+}
+
+fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(230.0, 242.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    let visuals = ui.visuals().clone();
+    let outline = visuals.widgets.inactive.fg_stroke.color;
+    let text_color = visuals.text_color();
+    let body_fill = visuals.widgets.inactive.bg_fill;
+    let hover_fill = visuals.widgets.hovered.bg_fill;
+    let selected_fill = egui::Color32::from_rgb(70, 110, 170);
+
+    let body = egui::Rect::from_min_max(
+        rect.min + egui::vec2(40.0, 8.0),
+        rect.min + egui::vec2(190.0, 186.0),
+    );
+    painter.rect_filled(body, 60.0, body_fill);
+    painter.rect_stroke(body, 60.0, egui::Stroke::new(1.5, outline), egui::StrokeKind::Inside);
+
+    let left = egui::Rect::from_min_max(
+        rect.min + egui::vec2(44.0, 12.0),
+        rect.min + egui::vec2(100.0, 88.0),
+    );
+    let wheel = egui::Rect::from_min_max(
+        rect.min + egui::vec2(104.0, 12.0),
+        rect.min + egui::vec2(126.0, 56.0),
+    );
+    let right = egui::Rect::from_min_max(
+        rect.min + egui::vec2(130.0, 12.0),
+        rect.min + egui::vec2(186.0, 88.0),
+    );
+
+    for (index, area, label, font_size) in [
+        (1u32, left, tr(lang, "ЛКМ", "LMB"), 14.0),
+        (2u32, wheel, "2", 12.0),
+        (3u32, right, tr(lang, "ПКМ", "RMB"), 14.0),
+    ] {
+        let selected = action.button == index;
+        let response = ui.interact(area, ui.id().with(("mouse_btn", index)), egui::Sense::click());
+        let fill = if selected {
+            selected_fill
+        } else if response.hovered() {
+            hover_fill
+        } else {
+            body_fill
+        };
+        painter.rect_filled(area, 10.0, fill);
+        painter.rect_stroke(
+            area,
+            10.0,
+            egui::Stroke::new(1.0, outline),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            area.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(font_size),
+            text_color,
+        );
+        if response.clicked() {
+            action.button = index;
+        }
+    }
+
+    painter.text(
+        wheel.center_bottom() + egui::vec2(0.0, 8.0),
+        egui::Align2::CENTER_TOP,
+        tr(lang, "СКМ", "MMB"),
+        egui::FontId::proportional(11.0),
+        text_color,
+    );
+
+    for (index, y) in [(4u32, 104.0), (5u32, 142.0)] {
+        let area = egui::Rect::from_min_max(
+            rect.min + egui::vec2(18.0, y),
+            rect.min + egui::vec2(48.0, y + 30.0),
+        );
+        let selected = action.button == index;
+        let response = ui.interact(area, ui.id().with(("mouse_btn", index)), egui::Sense::click());
+        let fill = if selected {
+            selected_fill
+        } else if response.hovered() {
+            hover_fill
+        } else {
+            body_fill
+        };
+        painter.rect_filled(area, 6.0, fill);
+        painter.rect_stroke(
+            area,
+            6.0,
+            egui::Stroke::new(1.0, outline),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            area.center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{index}"),
+            egui::FontId::proportional(12.0),
+            text_color,
+        );
+        if response.clicked() {
+            action.button = index;
+        }
+    }
+
+    painter.text(
+        rect.min + egui::vec2(40.0, 194.0),
+        egui::Align2::LEFT_TOP,
+        format!(
+            "{}: {} ({})",
+            tr(lang, "Кнопка", "Button"),
+            action.button,
+            App::mouse_button_name(lang, action.button)
+        ),
+        egui::FontId::proportional(13.0),
+        text_color,
+    );
+    painter.text(
+        rect.min + egui::vec2(40.0, 214.0),
+        egui::Align2::LEFT_TOP,
+        tr(lang, "4 — назад, 5 — вперёд", "4 — back, 5 — forward"),
+        egui::FontId::proportional(11.0),
+        visuals.weak_text_color(),
+    );
+}
+
 fn action_ui(
     lang: Lang,
     ui: &mut egui::Ui,
@@ -1479,10 +1620,7 @@ fn action_ui(
             });
         }
         ActionKind::Mouse => {
-            ui.horizontal(|ui| {
-                ui.label(tr(lang, "Кнопка", "Button"));
-                ui.add(egui::DragValue::new(&mut action.button).range(1..=5));
-            });
+            App::mouse_ui(lang, ui, action);
         }
         ActionKind::Macro => {
             ui.horizontal(|ui| {
@@ -2082,10 +2220,16 @@ fn setup_fonts(ctx: &egui::Context) {
 }
 
 fn main() -> eframe::Result<()> {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([760.0, 760.0])
+        .with_min_inner_size([600.0, 520.0]);
+
+    if std::env::var("PTT_GUI_TOPMOST").is_ok() {
+        viewport = viewport.with_always_on_top();
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([760.0, 760.0])
-            .with_min_inner_size([600.0, 520.0]),
+        viewport,
         ..Default::default()
     };
 
