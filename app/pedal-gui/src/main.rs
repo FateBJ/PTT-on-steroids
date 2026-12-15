@@ -1378,6 +1378,25 @@ impl App {
     }
 
     fn service_settings_ui(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(tr(self.lang, "Тема", "Theme"));
+            let theme = if self.dark {
+                tr(self.lang, "Светлая", "Light")
+            } else {
+                tr(self.lang, "Тёмная", "Dark")
+            };
+            if ui.button(theme).clicked() {
+                self.dark = !self.dark;
+            }
+            ui.separator();
+            ui.label(tr(self.lang, "Язык", "Language"));
+            if ui.button("EN / RU").clicked() {
+                self.lang = match self.lang {
+                    Lang::Ru => Lang::En,
+                    Lang::En => Lang::Ru,
+                };
+            }
+        });
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(tr(self.lang, "Порт", "Port"));
@@ -2168,29 +2187,8 @@ impl eframe::App for App {
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("PTT on Steroids");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button(if self.dark {
-                            tr(self.lang, "Светлая", "Light")
-                        } else {
-                            tr(self.lang, "Тёмная", "Dark")
-                        })
-                        .clicked()
-                    {
-                        self.dark = !self.dark;
-                    }
-                    if ui.button("EN / RU").clicked() {
-                        self.lang = match self.lang {
-                            Lang::Ru => Lang::En,
-                            Lang::En => Lang::Ru,
-                        };
-                    }
-                });
             });
             ui.horizontal(|ui| {
-                if ui.button(tr(self.lang, "Помощь", "Help")).clicked() {
-                    self.help_open = true;
-                }
                 if ui.button(tr(self.lang, "Макрос", "Macro")).clicked() {
                     self.macro_open = true;
                 }

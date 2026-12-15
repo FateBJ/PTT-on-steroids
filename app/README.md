@@ -48,7 +48,8 @@ switches the editor to the stored action type); the Macro button in the top bar 
 window that loads the macro from the pedal, edits it with Start/Finish and
 save (one macro, up to 64 steps, live limit checks) and has a JSON editor for
 fine-tuning; host slots with select/pair/unpair buttons,
-RU/EN and dark/light themes. Start it with a port argument (`pedal-gui /dev/ttyACM0`, `pedal-gui COM3`)
+The application language (EN/RU) and dark/light theme are switched in
+Service → Settings. Start it with a port argument (`pedal-gui /dev/ttyACM0`, `pedal-gui COM3`)
 to connect immediately; the host list shows a pairing-mode hint when the active
 slot is empty. ![Mouse action](../docs/images/mouse-action.png)
 
