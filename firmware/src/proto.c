@@ -77,6 +77,8 @@ static void cdc_irq(const struct device *dev, void *user_data)
  * driver work queue and silently drops data from other contexts. uart_poll_out()
  * is context independent.
  */
+static K_MUTEX_DEFINE(tx_lock);
+
 static void send_line(const char *line)
 {
 	const char *p;
@@ -85,10 +87,14 @@ static void send_line(const char *line)
 		return;
 	}
 
+	k_mutex_lock(&tx_lock, K_FOREVER);
+
 	for (p = line; *p != '\0'; p++) {
 		uart_poll_out(cdc, (unsigned char)*p);
 	}
 	uart_poll_out(cdc, (unsigned char)'\n');
+
+	k_mutex_unlock(&tx_lock);
 }
 
 static void send_info(void)
@@ -96,7 +102,7 @@ static void send_info(void)
 	char out[256];
 
 	snprintf(out, sizeof(out),
-		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.31\","
+		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.32\","
 		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
 		 "\"ready\":%d,\"ble\":%d,\"ble_err\":%d,\"conn\":%d,"
 		 "\"tx\":%d,\"adv_err\":%d,\"slot\":%u,"
