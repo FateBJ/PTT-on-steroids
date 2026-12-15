@@ -1005,21 +1005,13 @@ impl App {
         }
 
         ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(tr(self.lang, "Мышь:", "Mouse:"));
-            for (ru, en, button) in [
-                ("ЛКМ", "LMB", 1u8),
-                ("ПКМ", "RMB", 2),
-                ("СКМ", "MMB", 3),
-                ("Назад", "Back", 4),
-                ("Вперёд", "Forward", 5),
-            ] {
-                if ui.button(tr(self.lang, ru, en)).clicked()
-                    && macro_add_mouse(&mut steps, button, self.macro_mode)
-                {
-                    changed = true;
-                }
+        ui.label(tr(self.lang, "Мышь:", "Mouse:"));
+        if let Some(button) = Self::mouse_widget(self.lang, ui, None) {
+            if macro_add_mouse(&mut steps, button as u8, self.macro_mode) {
+                changed = true;
             }
+        }
+        ui.horizontal_wrapped(|ui| {
             if ui.button(tr(self.lang, "Колесо +1", "Wheel +1")).clicked()
                 && macro_add(&mut steps, MacroStep::wheel(1))
             {
@@ -1930,53 +1922,193 @@ fn classic_keyboard(
 }
 
 fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(230.0, 258.0), egui::Sense::hover());
+    if let Some(button) = Self::mouse_widget(lang, ui, Some(action.button)) {
+        action.button = button;
+    }
+}
+
+fn point_in_polygon(p: egui::Pos2, poly: &[egui::Pos2]) -> bool {
+    let mut inside = false;
+    let n = poly.len();
+    for i in 0..n {
+        let a = poly[i];
+        let b = poly[(i + 1) % n];
+        if (a.y > p.y) != (b.y > p.y)
+            && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x
+        {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+fn polygon_center(poly: &[egui::Pos2]) -> egui::Pos2 {
+    let mut x = 0.0;
+    let mut y = 0.0;
+    for p in poly {
+        x += p.x;
+        y += p.y;
+    }
+    let n = poly.len().max(1) as f32;
+    egui::pos2(x / n, y / n)
+}
+
+fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<u32> {
+    let mut clicked = None;
+    let avail = ui.available_width();
+    let offset = ((avail - 280.0) / 2.0).max(0.0);
+    ui.horizontal(|ui| {
+        ui.add_space(offset);
+
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(280.0, 290.0), egui::Sense::click());
     let painter = ui.painter_at(rect);
     let visuals = ui.visuals().clone();
-    let outline = visuals.widgets.inactive.fg_stroke.color;
     let text_color = visuals.text_color();
-    let body_fill = visuals.widgets.inactive.bg_fill;
+    let weak = visuals.weak_text_color();
+    let outline = weak;
+    let bg = visuals.extreme_bg_color;
+    let body_fill = visuals.widgets.noninteractive.bg_fill;
+    let button_fill = visuals.widgets.inactive.bg_fill;
     let hover_fill = visuals.widgets.hovered.bg_fill;
     let selected_fill = egui::Color32::from_rgb(70, 110, 170);
+    let white = egui::Color32::WHITE;
 
-    let body = egui::Rect::from_min_max(
-        rect.min + egui::vec2(40.0, 8.0),
-        rect.min + egui::vec2(190.0, 186.0),
-    );
-    painter.rect_filled(body, 60.0, body_fill);
-    painter.rect_stroke(body, 60.0, egui::Stroke::new(1.5, outline), egui::StrokeKind::Inside);
+    let cx = 150.0;
+    let cy = 140.0;
+    let rx = 68.0;
+    let ry = 100.0;
+    let body_top = cy - ry;
+    let buttons_bottom = cy - 0.16 * ry;
+    let tau = std::f32::consts::TAU;
 
-    let left = egui::Rect::from_min_max(
-        rect.min + egui::vec2(44.0, 12.0),
-        rect.min + egui::vec2(100.0, 88.0),
+    let egg = |t: f32| -> egui::Pos2 {
+        let s = t.sin();
+        let c = t.cos();
+        let taper = 0.90 - 0.20 * c;
+        rect.min + egui::vec2(cx + rx * s * taper, cy - ry * c)
+    };
+
+    let body: Vec<egui::Pos2> = (0..=96).map(|i| egg(i as f32 / 96.0 * tau)).collect();
+
+    let c_end = ((cy - buttons_bottom) / ry).clamp(-1.0, 1.0);
+    let t_right = c_end.acos();
+    let t_left = tau - t_right;
+
+    let mut left_poly: Vec<egui::Pos2> = (0..=24)
+        .map(|i| egg(tau - (tau - t_left) * (i as f32 / 24.0)))
+        .collect();
+    left_poly.push(rect.min + egui::vec2(cx, buttons_bottom));
+    left_poly.push(rect.min + egui::vec2(cx, body_top));
+
+    let mut right_poly: Vec<egui::Pos2> = (0..=24)
+        .map(|i| egg(t_right * (i as f32 / 24.0)))
+        .collect();
+    right_poly.push(rect.min + egui::vec2(cx, buttons_bottom));
+    right_poly.push(rect.min + egui::vec2(cx, body_top));
+
+    let wheel = egui::Rect::from_min_size(
+        rect.min + egui::vec2(cx - 13.0, 62.0),
+        egui::vec2(26.0, 80.0),
     );
-    let wheel = egui::Rect::from_min_max(
-        rect.min + egui::vec2(104.0, 12.0),
-        rect.min + egui::vec2(126.0, 56.0),
+    let side5 = egui::Rect::from_min_size(
+        rect.min + egui::vec2(40.0, cy - 30.0),
+        egui::vec2(56.0, 20.0),
     );
-    let right = egui::Rect::from_min_max(
-        rect.min + egui::vec2(130.0, 12.0),
-        rect.min + egui::vec2(186.0, 88.0),
+    let side4 = egui::Rect::from_min_size(
+        rect.min + egui::vec2(40.0, cy + 10.0),
+        egui::vec2(56.0, 20.0),
     );
 
-    for (index, area, label, font_size) in [
-        (1u32, left, tr(lang, "ЛКМ", "LMB"), 14.0),
-        (3u32, wheel, "3", 12.0),
-        (2u32, right, tr(lang, "ПКМ", "RMB"), 14.0),
-    ] {
-        let selected = action.button == index;
-        let response = ui.interact(area, ui.id().with(("mouse_btn", index)), egui::Sense::click());
-        let fill = if selected {
+    let pointer = response.hover_pos();
+    let hovered = pointer.and_then(|p| {
+        if side5.contains(p) {
+            Some(5)
+        } else if side4.contains(p) {
+            Some(4)
+        } else if wheel.contains(p) {
+            Some(3)
+        } else if Self::point_in_polygon(p, &right_poly) {
+            Some(2)
+        } else if Self::point_in_polygon(p, &left_poly) {
+            Some(1)
+        } else {
+            None
+        }
+    });
+
+    let fill_for = |button: u32| -> egui::Color32 {
+        if selected == Some(button) {
             selected_fill
-        } else if response.hovered() {
+        } else if hovered == Some(button) {
             hover_fill
         } else {
-            body_fill
-        };
-        painter.rect_filled(area, 10.0, fill);
+            button_fill
+        }
+    };
+
+    painter.rect_filled(rect, 14.0, bg);
+
+    painter.add(egui::Shape::convex_polygon(
+        body.clone(),
+        body_fill,
+        egui::Stroke::new(1.2, outline),
+    ));
+
+    let left_label = tr(lang, "1 ЛКМ", "1 LMB");
+    let right_label = tr(lang, "2 ПКМ", "2 RMB");
+    let left_center = Self::polygon_center(&left_poly);
+    let right_center = Self::polygon_center(&right_poly);
+    for (button, poly, center, label) in [
+        (1u32, &left_poly, left_center, left_label),
+        (2u32, &right_poly, right_center, right_label),
+    ] {
+        let fill = fill_for(button);
+        painter.add(egui::Shape::convex_polygon(
+            poly.clone(),
+            fill,
+            egui::Stroke::new(1.0, outline),
+        ));
+    }
+
+    painter.rect_filled(wheel, 10.0, fill_for(3));
+    painter.rect_stroke(
+        wheel,
+        10.0,
+        egui::Stroke::new(1.0, outline),
+        egui::StrokeKind::Inside,
+    );
+    let rib_color = if selected == Some(3) {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 170)
+    } else {
+        weak
+    };
+    for i in 0..4 {
+        let y = wheel.top() + wheel.height() * (0.25 + i as f32 * 0.16);
+        painter.line_segment(
+            [
+                egui::pos2(wheel.left() + 5.0, y),
+                egui::pos2(wheel.right() - 5.0, y),
+            ],
+            egui::Stroke::new(1.0, rib_color),
+        );
+    }
+    painter.text(
+        egui::pos2(wheel.center().x, wheel.bottom() + 14.0),
+        egui::Align2::CENTER_CENTER,
+        tr(lang, "3 СКМ", "3 MMB"),
+        egui::FontId::proportional(9.5),
+        weak,
+    );
+
+    for (button, area, label) in [
+        (5u32, side5, tr(lang, "5 вперёд", "5 forward")),
+        (4u32, side4, tr(lang, "4 назад", "4 back")),
+    ] {
+        painter.rect_filled(area, 7.0, fill_for(button));
         painter.rect_stroke(
             area,
-            10.0,
+            7.0,
             egui::Stroke::new(1.0, outline),
             egui::StrokeKind::Inside,
         );
@@ -1984,89 +2116,37 @@ fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
             area.center(),
             egui::Align2::CENTER_CENTER,
             label,
-            egui::FontId::proportional(font_size),
-            text_color,
+            egui::FontId::proportional(8.5),
+            if selected == Some(button) {
+                white
+            } else {
+                text_color
+            },
         );
-        if response.clicked() {
-            action.button = index;
-        }
     }
 
-    painter.text(
-        wheel.center_bottom() + egui::vec2(0.0, 8.0),
-        egui::Align2::CENTER_TOP,
-        tr(lang, "СКМ", "MMB"),
-        egui::FontId::proportional(11.0),
-        text_color,
-    );
-
-    for (index, y) in [(5u32, 104.0), (4u32, 142.0)] {
-        let area = egui::Rect::from_min_max(
-            rect.min + egui::vec2(18.0, y),
-            rect.min + egui::vec2(48.0, y + 30.0),
-        );
-        let selected = action.button == index;
-        let response = ui.interact(area, ui.id().with(("mouse_btn", index)), egui::Sense::click());
-        let fill = if selected {
-            selected_fill
-        } else if response.hovered() {
-            hover_fill
-        } else {
-            body_fill
-        };
-        painter.rect_filled(area, 6.0, fill);
-        painter.rect_stroke(
-            area,
-            6.0,
-            egui::Stroke::new(1.0, outline),
-            egui::StrokeKind::Inside,
-        );
-        painter.text(
-            area.center(),
-            egui::Align2::CENTER_CENTER,
-            format!("{index}"),
-            egui::FontId::proportional(12.0),
-            text_color,
-        );
-        if response.clicked() {
-            action.button = index;
+        for (button, center, label) in [
+            (1u32, left_center, left_label),
+            (2u32, right_center, right_label),
+        ] {
+            painter.text(
+                center + egui::vec2(0.0, 8.0),
+                egui::Align2::CENTER_CENTER,
+                label,
+                egui::FontId::proportional(12.0),
+                if selected == Some(button) {
+                    white
+                } else {
+                    text_color
+                },
+            );
         }
-    }
 
-    painter.text(
-        rect.min + egui::vec2(40.0, 194.0),
-        egui::Align2::LEFT_TOP,
-        format!(
-            "{}: {} ({})",
-            tr(lang, "Кнопка", "Button"),
-            action.button,
-            App::mouse_button_name(lang, action.button)
-        ),
-        egui::FontId::proportional(13.0),
-        text_color,
-    );
-    painter.text(
-        rect.min + egui::vec2(40.0, 214.0),
-        egui::Align2::LEFT_TOP,
-        tr(
-            lang,
-            "5 — вперёд (сверху), 4 — назад (снизу)",
-            "5 — forward (top), 4 — back (bottom)",
-        ),
-        egui::FontId::proportional(11.0),
-        visuals.weak_text_color(),
-    );
-    painter.text(
-        rect.min + egui::vec2(40.0, 230.0),
-        egui::Align2::LEFT_TOP,
-        tr(
-            lang,
-            "стандартные кнопки HID; не все программы их используют",
-            "standard HID buttons; not all apps use them",
-        ),
-        egui::FontId::proportional(10.0),
-        visuals.weak_text_color(),
-    );
+        if response.clicked() {
+            clicked = hovered;
+        }
+    });
+    clicked
 }
 
 fn action_ui(
