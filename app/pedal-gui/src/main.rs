@@ -576,6 +576,7 @@ enum ActionTarget {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ServiceTab {
     Device,
+    Settings,
     Hosts,
     Log,
 }
@@ -768,8 +769,13 @@ impl App {
             key_picker: None,
             key_query: String::new(),
             confirm: None,
-            service_open: std::env::var("PTT_GUI_SERVICE").is_ok(),
-            service_tab: ServiceTab::Device,
+            service_open: std::env::var("PTT_GUI_SERVICE").is_ok()
+                || std::env::var("PTT_GUI_SETTINGS").is_ok(),
+            service_tab: if std::env::var("PTT_GUI_SETTINGS").is_ok() {
+                ServiceTab::Settings
+            } else {
+                ServiceTab::Device
+            },
             pending_apply: false,
             saved_form: String::new(),
             help_open: std::env::var("PTT_GUI_HELP").is_ok(),
@@ -1281,6 +1287,75 @@ impl App {
 
     }
 
+    fn service_settings_ui(&mut self, ui: &mut egui::Ui) {
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(tr(self.lang, "Порт", "Port"));
+            let ports = self.ports.clone();
+            egui::ComboBox::from_id_salt("port")
+                .selected_text(if self.port.is_empty() {
+                    "-".to_string()
+                } else {
+                    self.port.clone()
+                })
+                .show_ui(ui, |ui| {
+                    for path in &ports {
+                        ui.selectable_value(&mut self.port, path.clone(), path);
+                    }
+                });
+
+            if ui.button(tr(self.lang, "Обновить", "Refresh")).clicked() {
+                self.refresh_ports();
+            }
+
+            if self.pedal.is_none() {
+                if ui
+                    .button(tr(self.lang, "Подключить", "Connect"))
+                    .clicked()
+                {
+                    self.connect();
+                }
+            } else if ui
+                .button(tr(self.lang, "Отключить", "Disconnect"))
+                .clicked()
+            {
+                self.disconnect();
+            }
+        });
+
+        if !self.status.is_empty() {
+            ui.colored_label(egui::Color32::from_rgb(220, 160, 60), &self.status);
+        }
+
+        ui.add_space(6.0);
+        ui.add_enabled_ui(self.pedal.is_some(), |ui| {
+            let settings_before = (self.cfg.name.clone(), self.cfg.debounce_ms);
+
+            ui.horizontal(|ui| {
+                ui.label(tr(self.lang, "Имя", "Name"));
+                ui.add(egui::TextEdit::singleline(&mut self.cfg.name).desired_width(200.0));
+            });
+            ui.horizontal(|ui| {
+                ui.label(tr(
+                    self.lang,
+                    "Устранение дребезга, мс",
+                    "Debounce, ms",
+                ));
+                ui.add(egui::DragValue::new(&mut self.cfg.debounce_ms).range(2..=50));
+            });
+
+            if (self.cfg.name.clone(), self.cfg.debounce_ms) != settings_before {
+                self.schedule_apply();
+            }
+
+            ui.weak(tr(
+                self.lang,
+                "Изменения сохраняются автоматически",
+                "Changes are saved automatically",
+            ));
+        });
+    }
+
     fn service_hosts_ui(&mut self, ui: &mut egui::Ui) {
             ui.separator();
             ui.horizontal(|ui| {
@@ -1731,6 +1806,11 @@ impl eframe::App for App {
                         self.service_open = true;
                         ui.close_menu();
                     }
+                    if ui.button(tr(self.lang, "Настройки", "Settings")).clicked() {
+                        self.service_tab = ServiceTab::Settings;
+                        self.service_open = true;
+                        ui.close_menu();
+                    }
                     if ui.button(tr(self.lang, "Хосты", "Hosts")).clicked() {
                         self.service_tab = ServiceTab::Hosts;
                         self.service_open = true;
@@ -1787,40 +1867,6 @@ impl eframe::App for App {
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tr(self.lang, "Порт", "Port"));
-                let ports = self.ports.clone();
-                egui::ComboBox::from_id_salt("port")
-                    .selected_text(if self.port.is_empty() {
-                        "-".to_string()
-                    } else {
-                        self.port.clone()
-                    })
-                    .show_ui(ui, |ui| {
-                        for path in &ports {
-                            ui.selectable_value(&mut self.port, path.clone(), path);
-                        }
-                    });
-
-                if ui.button(tr(self.lang, "Обновить", "Refresh")).clicked() {
-                    self.refresh_ports();
-                }
-
-                if self.pedal.is_none() {
-                    if ui
-                        .button(tr(self.lang, "Подключить", "Connect"))
-                        .clicked()
-                    {
-                        self.connect();
-                    }
-                } else if ui
-                    .button(tr(self.lang, "Отключить", "Disconnect"))
-                    .clicked()
-                {
-                    self.disconnect();
-                }
-            });
-
             if !self.status.is_empty() {
                 ui.colored_label(egui::Color32::from_rgb(220, 160, 60), &self.status);
             }
@@ -1846,18 +1892,7 @@ impl eframe::App for App {
                     match self.main_tab {
                         MainTab::Action => {
             ui.add_enabled_ui(self.pedal.is_some(), |ui| {
-                let header_before = (
-                    self.cfg.name.clone(),
-                    self.cfg.debounce_ms,
-                    self.cfg.max_hold_ms,
-                );
-
-                ui.horizontal(|ui| {
-                    ui.label(tr(self.lang, "Имя", "Name"));
-                    ui.add(egui::TextEdit::singleline(&mut self.cfg.name).desired_width(160.0));
-                    ui.label(tr(self.lang, "Дебаунс, мс", "Debounce, ms"));
-                    ui.add(egui::DragValue::new(&mut self.cfg.debounce_ms).range(2..=50));
-                });
+                let hold_before = self.cfg.max_hold_ms;
 
                 ui.horizontal(|ui| {
                     ui.label(tr(self.lang, "Макс. удержание, мин", "Max hold, min"));
@@ -1876,12 +1911,7 @@ impl eframe::App for App {
                     ui.weak(tr(self.lang, "0 — без ограничения", "0 — unlimited"));
                 });
 
-                if (
-                    self.cfg.name.clone(),
-                    self.cfg.debounce_ms,
-                    self.cfg.max_hold_ms,
-                ) != header_before
-                {
+                if self.cfg.max_hold_ms != hold_before {
                     self.schedule_apply();
                 }
 
@@ -2136,6 +2166,11 @@ impl eframe::App for App {
                         );
                         ui.selectable_value(
                             &mut self.service_tab,
+                            ServiceTab::Settings,
+                            tr(self.lang, "Настройки", "Settings"),
+                        );
+                        ui.selectable_value(
+                            &mut self.service_tab,
                             ServiceTab::Hosts,
                             tr(self.lang, "Хосты", "Hosts"),
                         );
@@ -2149,6 +2184,7 @@ impl eframe::App for App {
 
                     match self.service_tab {
                         ServiceTab::Device => self.service_device_ui(ui),
+                        ServiceTab::Settings => self.service_settings_ui(ui),
                         ServiceTab::Hosts => self.service_hosts_ui(ui),
                         ServiceTab::Log => self.service_log_ui(ui),
                     }

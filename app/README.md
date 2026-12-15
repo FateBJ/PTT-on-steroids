@@ -32,21 +32,22 @@ pedalctl monitor
 pedalctl dfu
 ```
 
-`pedal-gui` is the desktop configurator: device selection, press/release
-action editor with a key picker (choose from a searchable list or capture the
+`pedal-gui` is the desktop configurator: the Service → Settings tab has the
+port, device name and debounce (устранение дребезга); the press/release
+action editor has a key picker (choose from a searchable list or capture the
 key combination by pressing it) and a clickable mouse diagram with labelled
 buttons for mouse actions; changes to the action are saved to the pedal
-automatically, and macro actions can reference macros 1..4), host slots with
-select/pair/unpair buttons,
-macros JSON editor with live limit checks (one macro, up to 64 steps,
-field ranges shown while editing),
+automatically; the Macro tab loads the macro from the pedal, edits it with
+Start/Finish and save (one macro, up to 64 steps, live limit checks) and has
+a JSON editor for fine-tuning; host slots with select/pair/unpair buttons,
 RU/EN and dark/light themes. Start it with a port argument (`pedal-gui /dev/ttyACM0`, `pedal-gui COM3`)
 to connect immediately; the host list shows a pairing-mode hint when the active
 slot is empty. ![Mouse action](../docs/images/mouse-action.png)
 
-The Service menu (top bar) opens a Service window with three tabs — device
-information (firmware, radio, counters, security state), host slots
-(select/pair/unpair/refresh) and the log — and also holds DFU, a new BLE
+The Service menu (top bar) opens a Service window with four tabs — device
+information (firmware, radio, counters, security state), settings (port,
+device name, debounce), host slots (select/pair/unpair/refresh) and the log —
+and also holds DFU, a new BLE
 identity (clears bonds and the IRK and reboots the pedal), unpairing all slots
 and resetting the configuration; each destructive action asks for confirmation. Use a new BLE
 identity when a host keeps a stale key and refuses to pair, and also forget the
