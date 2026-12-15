@@ -34,9 +34,9 @@ pedalctl dfu
 
 `pedal-gui` is the desktop configurator: the Service → Settings tab has the
 port, device name and debounce (устранение дребезга); the press/release
-action editor has a key picker (choose from a searchable list or capture the
-key combination by pressing it) and a clickable mouse diagram with labelled
-buttons for mouse actions; changes to the action are saved to the pedal
+action editor has a clickable keyboard layout and a clickable mouse diagram
+with labelled buttons; modifiers are selected with checkboxes or by clicking
+the modifier keys on the layout; changes to the action are saved to the pedal
 automatically; the Macro button in the top bar opens a separate macro editor
 window that loads the macro from the pedal, edits it with Start/Finish and
 save (one macro, up to 64 steps, live limit checks) and has a JSON editor for

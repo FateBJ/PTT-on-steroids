@@ -1629,6 +1629,43 @@ fn mouse_button_name(lang: Lang, button: u32) -> &'static str {
     }
 }
 
+    fn keyboard_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
+        for row in KEY_ROWS {
+            ui.horizontal(|ui| {
+                for (label, usage) in *row {
+                    let is_mod = *usage == 0;
+                    let selected = if is_mod {
+                        layout_mod_bit(label)
+                            .map_or(false, |bit| action.mods & bit as u32 != 0)
+                    } else {
+                        action.usage == *usage
+                    };
+                    let mut button = egui::Button::new(*label)
+                        .min_size(egui::vec2(key_button_width(label), 24.0));
+                    if selected {
+                        button = button.fill(egui::Color32::from_rgb(60, 90, 140));
+                    }
+                    if ui.add(button).clicked() {
+                        if is_mod {
+                            action.mods ^= layout_mod_bit(label).unwrap_or(0) as u32;
+                        } else {
+                            action.usage = *usage;
+                        }
+                    }
+                }
+            });
+        }
+
+        ui.horizontal(|ui| {
+            ui.weak(tr(lang, "Клавиша:", "Key:"));
+            if action.usage == 0 {
+                ui.label(tr(lang, "не выбрана", "not set"));
+            } else {
+                ui.label(key_name(action.usage));
+            }
+        });
+    }
+
 fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(230.0, 258.0), egui::Sense::hover());
     let painter = ui.painter_at(rect);
@@ -1791,18 +1828,7 @@ fn action_ui(
 
     match action.kind {
         ActionKind::Key => {
-            ui.horizontal(|ui| {
-                ui.label(tr(lang, "Клавиша", "Key"));
-                ui.monospace(key_name(action.usage));
-                if ui.button(tr(lang, "Выбрать…", "Choose…")).clicked() {
-                    request = Some(ActionRequest::Pick);
-                }
-                if ui.button(tr(lang, "Захватить", "Capture")).clicked() {
-                    request = Some(ActionRequest::Capture);
-                }
-                ui.label(tr(lang, "код", "code"));
-                ui.add(egui::DragValue::new(&mut action.usage).range(0..=255));
-            });
+            App::keyboard_ui(lang, ui, action);
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr(lang, "Модификаторы:", "Modifiers:"));
                 for (ru, en, bit) in MODS {
