@@ -1854,10 +1854,20 @@ impl eframe::App for App {
                 });
 
                 ui.horizontal(|ui| {
-                    ui.label(tr(self.lang, "Макс. удержание, мс", "Max hold, ms"));
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.max_hold_ms).range(0..=3_600_000),
-                    );
+                    ui.label(tr(self.lang, "Макс. удержание, мин", "Max hold, min"));
+                    let mut minutes = self.cfg.max_hold_ms as f64 / 60_000.0;
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut minutes)
+                                .range(0.0..=60.0)
+                                .speed(1.0)
+                                .max_decimals(2),
+                        )
+                        .changed()
+                    {
+                        self.cfg.max_hold_ms = (minutes * 60_000.0).round() as u32;
+                    }
+                    ui.weak(tr(self.lang, "0 — без ограничения", "0 — unlimited"));
                 });
 
                 ui.add_space(6.0);
