@@ -1441,7 +1441,7 @@ fn mouse_button_name(lang: Lang, button: u32) -> &'static str {
 }
 
 fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(230.0, 242.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(230.0, 258.0), egui::Sense::hover());
     let painter = ui.painter_at(rect);
     let visuals = ui.visuals().clone();
     let outline = visuals.widgets.inactive.fg_stroke.color;
@@ -1561,6 +1561,17 @@ fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
         egui::Align2::LEFT_TOP,
         tr(lang, "4 — назад, 5 — вперёд", "4 — back, 5 — forward"),
         egui::FontId::proportional(11.0),
+        visuals.weak_text_color(),
+    );
+    painter.text(
+        rect.min + egui::vec2(40.0, 230.0),
+        egui::Align2::LEFT_TOP,
+        tr(
+            lang,
+            "стандартные кнопки HID; не все программы их используют",
+            "standard HID buttons; not all apps use them",
+        ),
+        egui::FontId::proportional(10.0),
         visuals.weak_text_color(),
     );
 }
