@@ -63,8 +63,8 @@ impl ActionKind {
             (ActionKind::None, Lang::En) => "None",
             (ActionKind::Key, Lang::Ru) => "Клавиша",
             (ActionKind::Key, Lang::En) => "Key",
-            (ActionKind::Consumer, Lang::Ru) => "Медиа",
-            (ActionKind::Consumer, Lang::En) => "Consumer",
+            (ActionKind::Consumer, Lang::Ru) => "Медиа-клавиши",
+            (ActionKind::Consumer, Lang::En) => "Media keys",
             (ActionKind::Mouse, Lang::Ru) => "Мышь",
             (ActionKind::Mouse, Lang::En) => "Mouse",
             (ActionKind::Macro, Lang::Ru) => "Макрос",
@@ -72,6 +72,25 @@ impl ActionKind {
         }
     }
 }
+
+const CONSUMER_KEYS: [(&str, &str, u32); 16] = [
+    ("Следующий трек", "Next track", 0x0B5),
+    ("Предыдущий трек", "Previous track", 0x0B6),
+    ("Стоп", "Stop", 0x0B7),
+    ("Плей/пауза", "Play/Pause", 0x0CD),
+    ("Без звука", "Mute", 0x0E2),
+    ("Громкость +", "Volume +", 0x0E9),
+    ("Громкость −", "Volume −", 0x0EA),
+    ("Яркость +", "Brightness +", 0x06F),
+    ("Яркость −", "Brightness −", 0x070),
+    ("Текстовый редактор", "Word processor", 0x181),
+    ("Почта", "Email", 0x18A),
+    ("Калькулятор", "Calculator", 0x192),
+    ("Браузер", "Browser", 0x194),
+    ("Поиск", "Search", 0x221),
+    ("Домой", "Home", 0x223),
+    ("Назад", "Back", 0x224),
+];
 
 const ALL_ACTIONS: [ActionKind; 5] = [
     ActionKind::None,
@@ -1705,8 +1724,34 @@ fn action_ui(
         }
         ActionKind::Consumer => {
             ui.horizontal(|ui| {
-                ui.label(tr(lang, "Код consumer", "Consumer usage"));
-                ui.add(egui::DragValue::new(&mut action.usage).range(0..=1023));
+                ui.label(tr(lang, "Медиа-клавиша", "Media key"));
+                let known = CONSUMER_KEYS
+                    .iter()
+                    .any(|(_, _, usage)| *usage == action.usage);
+                let text = CONSUMER_KEYS
+                    .iter()
+                    .find(|(_, _, usage)| *usage == action.usage)
+                    .map(|(ru, en, _)| tr(lang, ru, en).to_string())
+                    .unwrap_or_else(|| {
+                        format!("{} {}", tr(lang, "код", "code"), action.usage)
+                    });
+                egui::ComboBox::from_id_salt(format!("{id}_consumer"))
+                    .selected_text(text)
+                    .show_ui(ui, |ui| {
+                        for (ru, en, usage) in CONSUMER_KEYS {
+                            ui.selectable_value(
+                                &mut action.usage,
+                                usage,
+                                tr(lang, ru, en),
+                            );
+                        }
+                    });
+                if !known {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(220, 90, 90),
+                        tr(lang, "код не поддерживается", "unsupported code"),
+                    );
+                }
             });
         }
         ActionKind::Mouse => {

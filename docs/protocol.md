@@ -155,7 +155,10 @@ keys are ignored. Missing keys keep their default values.
 Key usages and modifiers are HID codes, not names: the host application owns
 the human readable mapping. `usage` for `key` is a HID keyboard usage
 (`104` is F13), `mods` is the HID modifier bitmask, `consumer` uses the 16-bit
-consumer page usage, `mouse` takes a button number from 1 to 5 in HID mouse
+consumer page usage (supported: 0x0B5 next track, 0x0B6 previous track,
+0x0B7 stop, 0x0CD play/pause, 0x0E2 mute, 0x0E9 volume+, 0x0EA volume-,
+0x06F brightness+, 0x070 brightness-, 0x181 word processor, 0x18A email,
+0x192 calculator, 0x194 browser, 0x221 search, 0x223 home, 0x224 back), `mouse` takes a button number from 1 to 5 in HID mouse
 order: 1 left, 2 right, 3 middle, 4 back, 5 forward.
 
 Action types: `none`, `key`, `consumer`, `mouse`. On release the action that
