@@ -1858,29 +1858,12 @@ fn action_ui(
             App::mouse_ui(lang, ui, action);
         }
         ActionKind::Macro => {
-            ui.horizontal(|ui| {
-                ui.label(tr(lang, "Макрос", "Macro"));
-                egui::ComboBox::from_id_salt(format!("{id}_macro"))
-                    .selected_text(format!(
-                        "{} {}",
-                        tr(lang, "Макрос", "Macro"),
-                        action.macro_id + 1
-                    ))
-                    .show_ui(ui, |ui| {
-                        for i in 0..(MAX_MACROS as u32) {
-                            ui.selectable_value(
-                                &mut action.macro_id,
-                                i,
-                                format!("{} {}", tr(lang, "Макрос", "Macro"), i + 1),
-                            );
-                        }
-                    });
-                ui.weak(tr(
-                    lang,
-                    "шаги — в разделе «Макросы (JSON)»",
-                    "steps are in the Macros (JSON) section",
-                ));
-            });
+            action.macro_id = 0;
+            ui.weak(tr(
+                lang,
+                "шаги — в окне «Макрос»",
+                "steps are in the Macro window",
+            ));
         }
         ActionKind::None => {}
     }
