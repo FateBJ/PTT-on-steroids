@@ -37,9 +37,10 @@ port, device name and debounce (устранение дребезга); the pres
 action editor has a key picker (choose from a searchable list or capture the
 key combination by pressing it) and a clickable mouse diagram with labelled
 buttons for mouse actions; changes to the action are saved to the pedal
-automatically; the Macro tab loads the macro from the pedal, edits it with
-Start/Finish and save (one macro, up to 64 steps, live limit checks) and has
-a JSON editor for fine-tuning; host slots with select/pair/unpair buttons,
+automatically; the Macro button in the top bar opens a separate macro editor
+window that loads the macro from the pedal, edits it with Start/Finish and
+save (one macro, up to 64 steps, live limit checks) and has a JSON editor for
+fine-tuning; host slots with select/pair/unpair buttons,
 RU/EN and dark/light themes. Start it with a port argument (`pedal-gui /dev/ttyACM0`, `pedal-gui COM3`)
 to connect immediately; the host list shows a pairing-mode hint when the active
 slot is empty. ![Mouse action](../docs/images/mouse-action.png)

@@ -530,12 +530,6 @@ fn key_button_width(label: &str) -> f32 {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum MainTab {
-    Action,
-    Macro,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum MacroMode {
     Tap,
     Press,
@@ -754,6 +748,7 @@ struct App {
     confirm: Option<ServiceAction>,
     service_open: bool,
     service_tab: ServiceTab,
+    macro_open: bool,
     pending_apply: bool,
     saved_form: String,
     help_open: bool,
@@ -761,7 +756,6 @@ struct App {
     macro_mods: u32,
     macro_pause_ms: u32,
     last_edit: Option<std::time::Instant>,
-    main_tab: MainTab,
     macro_edit: bool,
     macro_backup: String,
     macro_assign_press: bool,
@@ -788,6 +782,7 @@ impl App {
             key_picker: None,
             key_query: String::new(),
             confirm: None,
+            macro_open: std::env::var("PTT_GUI_MACRO").is_ok(),
             service_open: std::env::var("PTT_GUI_SERVICE").is_ok()
                 || std::env::var("PTT_GUI_SETTINGS").is_ok(),
             service_tab: if std::env::var("PTT_GUI_SETTINGS").is_ok() {
@@ -802,11 +797,6 @@ impl App {
             macro_mods: 0,
             macro_pause_ms: 100,
             last_edit: None,
-            main_tab: if std::env::var("PTT_GUI_MACRO").is_ok() {
-                MainTab::Macro
-            } else {
-                MainTab::Action
-            },
             macro_edit: false,
             macro_backup: String::new(),
             macro_assign_press: true,
@@ -1304,6 +1294,111 @@ impl App {
                     });
             }
 
+    }
+
+    fn macro_editor_ui(&mut self, ui: &mut egui::Ui) {
+                            let macros_check = check_macros(&self.macros_text, self.lang);
+                            let macros_valid = macros_check.json_error.is_none()
+                                && macros_check.problems.is_empty();
+
+                            ui.add_enabled_ui(self.pedal.is_some(), |ui| {
+                                ui.horizontal(|ui| {
+                                    if ui.button(tr(self.lang, "Помощь", "Help")).clicked() {
+                                        self.help_open = true;
+                                    }
+
+                                    if !self.macro_edit {
+                                        if ui
+                                            .button(tr(
+                                                self.lang,
+                                                "Начать редактирование",
+                                                "Start editing",
+                                            ))
+                                            .clicked()
+                                        {
+                                            self.start_macro_edit();
+                                        }
+                                        ui.weak(tr(
+                                            self.lang,
+                                            "макрос из памяти педали; изменения не отправляются",
+                                            "macro loaded from the pedal; changes are not sent",
+                                        ));
+                                    } else {
+                                        if ui
+                                            .add_enabled(
+                                                macros_valid,
+                                                egui::Button::new(tr(
+                                                    self.lang,
+                                                    "Закончить и сохранить",
+                                                    "Finish and save",
+                                                )),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.finish_macro_edit();
+                                        }
+                                        if ui.button(tr(self.lang, "Отмена", "Cancel")).clicked() {
+                                            self.cancel_macro_edit();
+                                        }
+                                        ui.checkbox(
+                                            &mut self.macro_assign_press,
+                                            tr(
+                                                self.lang,
+                                                "нажатие педали запускает макрос",
+                                                "pedal press runs the macro",
+                                            ),
+                                        );
+                                    }
+                                });
+
+                                ui.separator();
+
+                                ui.add_enabled_ui(self.macro_edit, |ui| {
+                                    self.macro_visual_ui(ui);
+
+                                    egui::CollapsingHeader::new(tr(
+                                        self.lang,
+                                        "JSON (дополнительно)",
+                                        "JSON (advanced)",
+                                    ))
+                                    .default_open(false)
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::TextEdit::multiline(&mut self.macros_text)
+                                                .code_editor()
+                                                .desired_rows(6)
+                                                .desired_width(f32::INFINITY),
+                                        );
+                                        ui.weak(tr(
+                                            self.lang,
+                                            "Лимиты: 1 макрос, до 64 шагов.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5 (1 ЛКМ, 2 ПКМ, 3 СКМ, 4 назад, 5 вперёд)\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                                            "Limits: 1 macro, up to 64 steps.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5 (1 LMB, 2 RMB, 3 MMB, 4 back, 5 forward)\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                                        ));
+                                    });
+                                });
+
+                                if let Some(err) = &macros_check.json_error {
+                                    ui.colored_label(
+                                        egui::Color32::from_rgb(220, 90, 90),
+                                        format!("JSON: {err}"),
+                                    );
+                                } else {
+                                    for problem in &macros_check.problems {
+                                        ui.colored_label(
+                                            egui::Color32::from_rgb(220, 90, 90),
+                                            problem,
+                                        );
+                                    }
+                                }
+
+                                if !self.macro_edit {
+                                    ui.weak(tr(
+                                        self.lang,
+                                        "Нажмите «Начать редактирование», чтобы менять шаги; «Закончить и сохранить» отправит макрос в педаль.",
+                                        "Press Start editing to change steps; Finish and save sends the macro to the pedal.",
+                                    ));
+                                }
+                            });
     }
 
     fn service_settings_ui(&mut self, ui: &mut egui::Ui) {
@@ -1847,6 +1942,9 @@ impl eframe::App for App {
                 if ui.button(tr(self.lang, "Помощь", "Help")).clicked() {
                     self.help_open = true;
                 }
+                if ui.button(tr(self.lang, "Макрос", "Macro")).clicked() {
+                    self.macro_open = true;
+                }
                 ui.menu_button(tr(self.lang, "Сервис", "Service"), |ui| {
                     if ui
                         .button(tr(self.lang, "Информация об устройстве", "Device information"))
@@ -1921,26 +2019,11 @@ impl eframe::App for App {
                 ui.colored_label(egui::Color32::from_rgb(220, 160, 60), &self.status);
             }
 
-            ui.horizontal(|ui| {
-                ui.selectable_value(
-                    &mut self.main_tab,
-                    MainTab::Action,
-                    tr(self.lang, "Действие педали", "Pedal action"),
-                );
-                ui.selectable_value(
-                    &mut self.main_tab,
-                    MainTab::Macro,
-                    tr(self.lang, "Макрос", "Macro"),
-                );
-            });
-            ui.separator();
             let scroll_height = ui.available_height();
             egui::ScrollArea::vertical()
                 .max_height(scroll_height)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    match self.main_tab {
-                        MainTab::Action => {
             ui.add_enabled_ui(self.pedal.is_some(), |ui| {
                 let hold_before = self.cfg.max_hold_ms;
 
@@ -2031,115 +2114,27 @@ impl eframe::App for App {
                 });
 
                         });
-                        }
-                        MainTab::Macro => {
-                            let macros_check = check_macros(&self.macros_text, self.lang);
-                            let macros_valid = macros_check.json_error.is_none()
-                                && macros_check.problems.is_empty();
-
-                            ui.add_enabled_ui(self.pedal.is_some(), |ui| {
-                                ui.horizontal(|ui| {
-                                    if ui.button(tr(self.lang, "Помощь", "Help")).clicked() {
-                                        self.help_open = true;
-                                    }
-
-                                    if !self.macro_edit {
-                                        if ui
-                                            .button(tr(
-                                                self.lang,
-                                                "Начать редактирование",
-                                                "Start editing",
-                                            ))
-                                            .clicked()
-                                        {
-                                            self.start_macro_edit();
-                                        }
-                                        ui.weak(tr(
-                                            self.lang,
-                                            "макрос из памяти педали; изменения не отправляются",
-                                            "macro loaded from the pedal; changes are not sent",
-                                        ));
-                                    } else {
-                                        if ui
-                                            .add_enabled(
-                                                macros_valid,
-                                                egui::Button::new(tr(
-                                                    self.lang,
-                                                    "Закончить и сохранить",
-                                                    "Finish and save",
-                                                )),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.finish_macro_edit();
-                                        }
-                                        if ui.button(tr(self.lang, "Отмена", "Cancel")).clicked() {
-                                            self.cancel_macro_edit();
-                                        }
-                                        ui.checkbox(
-                                            &mut self.macro_assign_press,
-                                            tr(
-                                                self.lang,
-                                                "нажатие педали запускает макрос",
-                                                "pedal press runs the macro",
-                                            ),
-                                        );
-                                    }
-                                });
-
-                                ui.separator();
-
-                                ui.add_enabled_ui(self.macro_edit, |ui| {
-                                    self.macro_visual_ui(ui);
-
-                                    egui::CollapsingHeader::new(tr(
-                                        self.lang,
-                                        "JSON (дополнительно)",
-                                        "JSON (advanced)",
-                                    ))
-                                    .default_open(false)
-                                    .show(ui, |ui| {
-                                        ui.add(
-                                            egui::TextEdit::multiline(&mut self.macros_text)
-                                                .code_editor()
-                                                .desired_rows(6)
-                                                .desired_width(f32::INFINITY),
-                                        );
-                                        ui.weak(tr(
-                                            self.lang,
-                                            "Лимиты: 1 макрос, до 64 шагов.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5 (1 ЛКМ, 2 ПКМ, 3 СКМ, 4 назад, 5 вперёд)\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
-                                            "Limits: 1 macro, up to 64 steps.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5 (1 LMB, 2 RMB, 3 MMB, 4 back, 5 forward)\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
-                                        ));
-                                    });
-                                });
-
-                                if let Some(err) = &macros_check.json_error {
-                                    ui.colored_label(
-                                        egui::Color32::from_rgb(220, 90, 90),
-                                        format!("JSON: {err}"),
-                                    );
-                                } else {
-                                    for problem in &macros_check.problems {
-                                        ui.colored_label(
-                                            egui::Color32::from_rgb(220, 90, 90),
-                                            problem,
-                                        );
-                                    }
-                                }
-
-                                if !self.macro_edit {
-                                    ui.weak(tr(
-                                        self.lang,
-                                        "Нажмите «Начать редактирование», чтобы менять шаги; «Закончить и сохранить» отправит макрос в педаль.",
-                                        "Press Start editing to change steps; Finish and save sends the macro to the pedal.",
-                                    ));
-                                }
-                            });
-                        }
-                    }
                 });
         });
 
+
+        if self.macro_open {
+            let mut open = self.macro_open;
+
+            egui::Window::new(tr(self.lang, "Редактор макроса", "Macro editor"))
+                .open(&mut open)
+                .default_width(760.0)
+                .default_height(700.0)
+                .resizable(true)
+                .collapsible(false)
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        self.macro_editor_ui(ui);
+                    });
+                });
+
+            self.macro_open = open;
+        }
 
         if self.help_open {
             let mut open = self.help_open;
