@@ -1497,6 +1497,17 @@ impl App {
                 "Изменения отправляются кнопкой «Применить»",
                 "Changes are sent with the Apply button",
             ));
+
+            ui.horizontal(|ui| {
+                if ui.button(tr(self.lang, "Прочитать", "Read")).clicked() {
+                    self.load_cfg();
+                }
+                ui.weak(tr(
+                    self.lang,
+                    "перечитать конфигурацию из педали",
+                    "reload the configuration from the pedal",
+                ));
+            });
         });
     }
 
@@ -2139,9 +2150,6 @@ impl eframe::App for App {
                 }
 
                 ui.horizontal(|ui| {
-                    if ui.button(tr(self.lang, "Прочитать", "Read")).clicked() {
-                        self.load_cfg();
-                    }
                     if ui
                         .add_enabled(can_apply, egui::Button::new(tr(self.lang, "Применить", "Apply")))
                         .clicked()
