@@ -76,8 +76,8 @@ their bonds and connections.
 
 ## Macros
 
-The configuration carries up to four macros with up to sixteen steps each.
-An action of type `macro` references one by `id`.
+The configuration carries one macro with up to 64 steps. An action of type
+`macro` references it with `id` 0.
 
 ```json
 "press": {"type": "macro", "id": 0},

@@ -171,8 +171,8 @@ fn egui_mods(mods: &egui::Modifiers) -> u32 {
     bits
 }
 
-const MAX_MACROS: usize = 4;
-const MAX_STEPS: usize = 16;
+const MAX_MACROS: usize = 1;
+const MAX_STEPS: usize = 64;
 
 struct MacroCheck {
     json_error: Option<String>,
@@ -478,6 +478,7 @@ struct App {
     service_tab: ServiceTab,
     pending_apply: bool,
     saved_form: String,
+    help_open: bool,
 }
 
 impl App {
@@ -505,6 +506,7 @@ impl App {
             service_tab: ServiceTab::Device,
             pending_apply: false,
             saved_form: String::new(),
+            help_open: std::env::var("PTT_GUI_HELP").is_ok(),
         };
 
         if auto_port.is_some() {
@@ -995,7 +997,7 @@ fn action_ui(
                         action.macro_id + 1
                     ))
                     .show_ui(ui, |ui| {
-                        for i in 0..4u32 {
+                        for i in 0..(MAX_MACROS as u32) {
                             ui.selectable_value(
                                 &mut action.macro_id,
                                 i,
@@ -1059,6 +1061,9 @@ impl eframe::App for App {
                 });
             });
             ui.horizontal(|ui| {
+                if ui.button(tr(self.lang, "Помощь", "Help")).clicked() {
+                    self.help_open = true;
+                }
                 ui.menu_button(tr(self.lang, "Сервис", "Service"), |ui| {
                     if ui
                         .button(tr(self.lang, "Информация об устройстве", "Device information"))
@@ -1240,6 +1245,16 @@ impl eframe::App for App {
                 };
 
                 egui::CollapsingHeader::new(macros_header).default_open(true).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.button(tr(self.lang, "Помощь", "Help")).clicked() {
+                            self.help_open = true;
+                        }
+                        ui.weak(tr(
+                            self.lang,
+                            "описание синтаксиса откроется в отдельном окне",
+                            "the syntax reference opens in a separate window",
+                        ));
+                    });
                     let response = ui.add(
                         egui::TextEdit::multiline(&mut self.macros_text)
                             .code_editor()
@@ -1252,8 +1267,8 @@ impl eframe::App for App {
 
                     ui.weak(tr(
                         self.lang,
-                        "Лимиты: до 4 макросов, до 16 шагов в макросе.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
-                        "Limits: up to 4 macros, up to 16 steps per macro.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                        "Лимиты: 1 макрос, до 64 шагов.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                        "Limits: 1 macro, up to 64 steps.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
                     ));
 
                     if let Some(err) = &macros_check.json_error {
@@ -1357,6 +1372,57 @@ impl eframe::App for App {
 
             });
         });
+
+        if self.help_open {
+            let mut open = self.help_open;
+
+            egui::Window::new(tr(self.lang, "Помощь: макросы", "Help: macros"))
+                .open(&mut open)
+                .default_width(640.0)
+                .default_height(480.0)
+                .resizable(true)
+                .collapsible(false)
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.label(tr(
+                            self.lang,
+                            "Макрос — это JSON-массив из одного объекта:\n[{\"steps\": [ ... ]}]\nДо 64 шагов; шаг — объект с полем \"op\":",
+                            "A macro is a JSON array with one object:\n[{\"steps\": [ ... ]}]\nUp to 64 steps; every step is an object with an \"op\" field:",
+                        ));
+                        ui.add_space(6.0);
+                        ui.monospace(tr(
+                            self.lang,
+                            "key   {\"op\":\"key\",\"down\":1|0,\"usage\":0..255,\"mods\":0..255}\nmouse {\"op\":\"mouse\",\"down\":1|0,\"button\":1..5}\nmove  {\"op\":\"move\",\"dx\":-127..127,\"dy\":-127..127}\nwheel {\"op\":\"wheel\",\"delta\":-127..127}\ndelay {\"op\":\"delay\",\"ms\":0..60000}",
+                            "key   {\"op\":\"key\",\"down\":1|0,\"usage\":0..255,\"mods\":0..255}\nmouse {\"op\":\"mouse\",\"down\":1|0,\"button\":1..5}\nmove  {\"op\":\"move\",\"dx\":-127..127,\"dy\":-127..127}\nwheel {\"op\":\"wheel\",\"delta\":-127..127}\ndelay {\"op\":\"delay\",\"ms\":0..60000}",
+                        ));
+                        ui.add_space(6.0);
+                        ui.label(tr(
+                            self.lang,
+                            "down — 1 нажать, 0 отпустить. usage — HID-код клавиши (4 = A, 104 = F13, 30 = 1). mods — биты: 1 Ctrl, 2 Shift, 4 Alt, 8 Gui; 16/32/64/128 — правые Ctrl/Shift/Alt/Gui.",
+                            "down — 1 press, 0 release. usage — HID key code (4 = A, 104 = F13, 30 = 1). mods — bits: 1 Ctrl, 2 Shift, 4 Alt, 8 Gui; 16/32/64/128 are the right Ctrl/Shift/Alt/Gui.",
+                        ));
+                        ui.label(tr(
+                            self.lang,
+                            "Шаги выполняются по порядку. Нажатые клавиши и кнопки остаются нажатыми до шага с down:0; в конце макроса всё отпускается. Отпускание педали останавливает макрос.",
+                            "Steps run in order. Keys and buttons stay pressed until a step with down:0; at the end of the macro everything is released. Releasing the pedal stops the macro.",
+                        ));
+                        ui.label(tr(
+                            self.lang,
+                            "Чтобы педаль запускала макрос, выбери в «Нажатие педали» тип «Макрос» → «Макрос 1». Макрос хранится в памяти педали и работает без GUI.",
+                            "To make the pedal run it, set the press action type to Macro → Macro 1. The macro is stored in the pedal and works without the GUI.",
+                        ));
+                        ui.add_space(6.0);
+                        ui.label(tr(self.lang, "Пример / Example:", "Example:"));
+                        ui.monospace(tr(
+                            self.lang,
+                            "[{\"steps\":[\n  {\"op\":\"key\",\"down\":1,\"usage\":4,\"mods\":0},\n  {\"op\":\"delay\",\"ms\":120},\n  {\"op\":\"key\",\"down\":0,\"usage\":4},\n  {\"op\":\"mouse\",\"down\":1,\"button\":1},\n  {\"op\":\"mouse\",\"down\":0,\"button\":1}\n]}]",
+                            "[{\"steps\":[\n  {\"op\":\"key\",\"down\":1,\"usage\":4,\"mods\":0},\n  {\"op\":\"delay\",\"ms\":120},\n  {\"op\":\"key\",\"down\":0,\"usage\":4},\n  {\"op\":\"mouse\",\"down\":1,\"button\":1},\n  {\"op\":\"mouse\",\"down\":0,\"button\":1}\n]}]",
+                        ));
+                    });
+                });
+
+            self.help_open = open;
+        }
 
         if self.service_open {
             let mut open = self.service_open;
@@ -1560,12 +1626,12 @@ mod tests {
     #[test]
     fn macro_limits_are_checked() {
         let mut steps = Vec::new();
-        for _ in 0..17 {
+        for _ in 0..65 {
             steps.push(json!({"op": "delay", "ms": 10}));
         }
         let over = json!([{"steps": steps}]).to_string();
         let check = check_macros(&over, Lang::En);
-        assert!(check.problems.iter().any(|p| p.contains("17") && p.contains("16")));
+        assert!(check.problems.iter().any(|p| p.contains("65") && p.contains("64")));
 
         let bad = json!([{"steps": [{"op": "delay", "ms": 70000}]}]).to_string();
         let check = check_macros(&bad, Lang::En);

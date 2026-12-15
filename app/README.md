@@ -37,7 +37,7 @@ action editor with a key picker (choose from a searchable list or capture the
 key combination by pressing it; changes to the action are saved to the pedal
 automatically, and macro actions can reference macros 1..4), host slots with
 select/pair/unpair buttons,
-macros JSON editor with live limit checks (up to 4 macros, up to 16 steps each,
+macros JSON editor with live limit checks (one macro, up to 64 steps,
 field ranges shown while editing),
 RU/EN and dark/light themes. Start it with a port argument (`pedal-gui /dev/ttyACM0`, `pedal-gui COM3`)
 to connect immediately; the host list shows a pairing-mode hint when the active

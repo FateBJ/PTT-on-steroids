@@ -81,3 +81,10 @@
 		};
 	};
 };
+
+/* Larger CDC ACM FIFOs: configs with a long macro can exceed the 1024-byte
+ * default and poll_out would drop bytes. */
+&board_cdc_acm_uart {
+	tx-fifo-size = <8192>;
+	rx-fifo-size = <8192>;
+};

@@ -12,8 +12,8 @@
 #define CFG_MAGIC   0x5045444CU /* "PEDL" */
 #define CFG_VERSION 1U
 #define CFG_MAX_SLOTS 3
-#define CFG_MAX_MACROS 4
-#define CFG_MAX_STEPS  16
+#define CFG_MAX_MACROS 1
+#define CFG_MAX_STEPS  64
 
 enum action_type {
 	ACTION_NONE = 0,
