@@ -18,6 +18,13 @@ fn tr(lang: Lang, ru: &'static str, en: &'static str) -> &'static str {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SlotAction {
+    Select,
+    Pair,
+    Unpair,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ActionKind {
     None,
     Key,
@@ -220,6 +227,27 @@ impl App {
 
     fn fail(&mut self, context: &str, err: pedal_core::Error) {
         self.status = format!("{context}: {err}");
+    }
+
+    fn new_identity(&mut self) {
+        let Some(pedal) = self.pedal.as_mut() else {
+            return;
+        };
+
+        match pedal.new_id() {
+            Ok(_) => {
+                self.log("new BLE identity, pedal reboots; reconnect when it is back");
+                self.pedal = None;
+                self.hosts = None;
+                self.status =
+                    tr(self.lang, "Педаль перезагружается…", "Pedal is rebooting…").to_string();
+            }
+            Err(err) => {
+                self.log(format!("new-id: {err}; the pedal may still be rebooting"));
+                self.pedal = None;
+                self.hosts = None;
+            }
+        }
     }
 
     fn connect(&mut self) {
@@ -508,7 +536,7 @@ impl eframe::App for App {
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
-                let mut action: Option<(u8, bool)> = None;
+                let mut action: Option<(u8, SlotAction)> = None;
 
                 for i in 0..3usize {
                     let peer = peers
@@ -551,23 +579,26 @@ impl eframe::App for App {
                             ui.monospace(&peer);
                         }
                         if ui.button(tr(self.lang, "Выбрать", "Select")).clicked() {
-                            action = Some((i as u8, false));
+                            action = Some((i as u8, SlotAction::Select));
                         }
                         if ui.button(tr(self.lang, "Спарить", "Pair")).clicked() {
-                            action = Some((i as u8, true));
+                            action = Some((i as u8, SlotAction::Pair));
+                        }
+                        if !peer.is_empty()
+                            && ui.button(tr(self.lang, "Отвязать", "Unpair")).clicked()
+                        {
+                            action = Some((i as u8, SlotAction::Unpair));
                         }
                     });
                 }
 
-                if let Some((slot, pair)) = action {
+                if let Some((slot, slot_action)) = action {
                     let result = match self.pedal.as_mut() {
-                        Some(pedal) => {
-                            if pair {
-                                pedal.pair_slot(slot)
-                            } else {
-                                pedal.select_slot(slot)
-                            }
-                        }
+                        Some(pedal) => match slot_action {
+                            SlotAction::Select => pedal.select_slot(slot),
+                            SlotAction::Pair => pedal.pair_slot(slot),
+                            SlotAction::Unpair => pedal.unpair_slot(slot),
+                        },
                         None => Ok(Value::Null),
                     };
 
@@ -575,7 +606,11 @@ impl eframe::App for App {
                         Ok(_) => {
                             self.log(format!(
                                 "slot {slot}: {}",
-                                if pair { "pairing" } else { "selected" }
+                                match slot_action {
+                                    SlotAction::Select => "selected",
+                                    SlotAction::Pair => "pairing",
+                                    SlotAction::Unpair => "unpaired",
+                                }
                             ));
                             self.refresh_hosts();
                         }
@@ -645,6 +680,21 @@ impl eframe::App for App {
                             self.fail("dfu", err);
                         }
                     }
+                }
+            });
+
+            ui.add_space(4.0);
+            egui::CollapsingHeader::new(tr(self.lang, "Сервис", "Service")).show(ui, |ui| {
+                ui.weak(tr(
+                    self.lang,
+                    "Новый BLE ID стирает все бонды и адрес: педаль перезагрузится, все хосты нужно спарить заново.",
+                    "A new BLE identity clears all bonds and the address: the pedal reboots and every host must be paired again.",
+                ));
+                if ui
+                    .button(tr(self.lang, "Новый BLE ID", "New BLE identity"))
+                    .clicked()
+                {
+                    self.new_identity();
                 }
             });
 

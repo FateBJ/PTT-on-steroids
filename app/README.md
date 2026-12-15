@@ -26,14 +26,17 @@ pedalctl test
 pedalctl slot 0..2
 pedalctl pair 0..2
 pedalctl unpair 0..2
+pedalctl new-id
 pedalctl transport auto|usb|ble
 pedalctl monitor
 pedalctl dfu
 ```
 
 `pedal-gui` is the desktop configurator: device selection, press/release
-action editor, host slots with select/pair buttons, macros JSON editor,
-RU/EN and dark/light themes.
+action editor, host slots with select/pair/unpair buttons, macros JSON editor,
+RU/EN and dark/light themes. Its Service section has a "New BLE identity"
+button that clears all bonds, rotates the IRK and reboots the pedal — use it
+when a host keeps a stale key and refuses to pair.
 
 ## Serial port permissions (Linux)
 

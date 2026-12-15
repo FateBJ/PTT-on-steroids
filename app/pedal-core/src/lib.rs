@@ -233,6 +233,10 @@ impl Pedal {
         self.request(&json!({"cmd": "reboot"}))
     }
 
+    pub fn new_id(&mut self) -> Result<Value> {
+        self.request(&json!({"cmd": "new_id"}))
+    }
+
     pub fn dfu(&mut self) -> Result<Value> {
         self.request(&json!({"cmd": "dfu"}))
     }

@@ -22,6 +22,7 @@ Usage:
   pedalctl unpair <0-2>                forget a host slot
   pedalctl transport <auto|usb|ble>    choose the HID transport
   pedalctl monitor                     print device events
+  pedalctl new-id                      new BLE identity, clears all bonds (reboots)
   pedalctl dfu                         reboot into the UF2 bootloader
 
 Options:
@@ -122,6 +123,9 @@ fn run() -> Result<()> {
         "transport" => {
             let mode = rest.first().ok_or_else(|| fail("transport needs auto, usb or ble"))?;
             print_json(&pedal.transport(mode)?)?
+        }
+        "new-id" => {
+            print_json(&pedal.new_id()?)?;
         }
         "dfu" => {
             print_json(&pedal.dfu()?)?;
