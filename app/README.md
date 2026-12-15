@@ -42,7 +42,9 @@ macros JSON editor with live limit checks (one macro, up to 64 steps,
 field ranges shown while editing),
 RU/EN and dark/light themes. Start it with a port argument (`pedal-gui /dev/ttyACM0`, `pedal-gui COM3`)
 to connect immediately; the host list shows a pairing-mode hint when the active
-slot is empty. The Service menu (top bar) opens a Service window with three tabs — device
+slot is empty. ![Mouse action](docs/images/mouse-action.png)
+
+The Service menu (top bar) opens a Service window with three tabs — device
 information (firmware, radio, counters, security state), host slots
 (select/pair/unpair/refresh) and the log — and also holds DFU, a new BLE
 identity (clears bonds and the IRK and reboots the pedal), unpairing all slots
