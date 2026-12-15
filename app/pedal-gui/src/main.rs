@@ -100,15 +100,15 @@ const ALL_ACTIONS: [ActionKind; 5] = [
     ActionKind::Macro,
 ];
 
-const MODS: [(&str, u32); 8] = [
-    ("L Ctrl", 0x01),
-    ("L Shift", 0x02),
-    ("L Alt", 0x04),
-    ("L Gui", 0x08),
-    ("R Ctrl", 0x10),
-    ("R Shift", 0x20),
-    ("R Alt", 0x40),
-    ("R Gui", 0x80),
+const MODS: [(&str, &str, u32); 8] = [
+    ("L Ctrl", "L Ctrl", 0x01),
+    ("L Shift", "L Shift", 0x02),
+    ("L Alt", "L Alt", 0x04),
+    ("L Win", "L Win", 0x08),
+    ("R Ctrl", "R Ctrl", 0x10),
+    ("R Shift", "R Shift", 0x20),
+    ("R Alt", "R Alt", 0x40),
+    ("R Win", "R Win", 0x80),
 ];
 
 const KEYS: &[(&str, u32)] = &[
@@ -1710,9 +1710,9 @@ fn action_ui(
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr(lang, "Модификаторы:", "Modifiers:"));
-                for (name, bit) in MODS {
+                for (ru, en, bit) in MODS {
                     let mut on = action.mods & bit != 0;
-                    if ui.checkbox(&mut on, name).changed() {
+                    if ui.checkbox(&mut on, tr(lang, ru, en)).changed() {
                         if on {
                             action.mods |= bit;
                         } else {
@@ -1720,6 +1720,11 @@ fn action_ui(
                         }
                     }
                 }
+                ui.weak(tr(
+                    lang,
+                    "(Win — клавиша GUI: Windows/Super/Command)",
+                    "(Win — the GUI key: Windows/Super/Command)",
+                ));
             });
         }
         ActionKind::Consumer => {
