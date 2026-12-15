@@ -1892,7 +1892,7 @@ impl eframe::App for App {
                     self.lang,
                     ui,
                     "press",
-                    tr(self.lang, "Нажатие педали", "Pedal press"),
+                    tr(self.lang, "Действие при нажатии", "Action on press"),
                     &mut self.cfg.press,
                 ) {
                     match request {
@@ -1907,7 +1907,7 @@ impl eframe::App for App {
                     self.lang,
                     ui,
                     "release",
-                    tr(self.lang, "Отпускание педали", "Pedal release"),
+                    tr(self.lang, "Действие при отпускании", "Action on release"),
                     &mut self.cfg.release,
                 ) {
                     match request {
