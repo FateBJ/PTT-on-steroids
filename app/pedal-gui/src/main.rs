@@ -171,6 +171,138 @@ fn egui_mods(mods: &egui::Modifiers) -> u32 {
     bits
 }
 
+const MAX_MACROS: usize = 4;
+const MAX_STEPS: usize = 16;
+
+struct MacroCheck {
+    json_error: Option<String>,
+    macros: usize,
+    steps: Vec<usize>,
+    problems: Vec<String>,
+}
+
+fn check_range(
+    problems: &mut Vec<String>,
+    prefix: &str,
+    step: &Value,
+    field: &str,
+    lo: i64,
+    hi: i64,
+) {
+    let value = step.get(field).and_then(Value::as_i64);
+
+    match value {
+        Some(v) if (lo..=hi).contains(&v) => {}
+        Some(v) => problems.push(format!("{prefix} {field}={v}, {lo}..{hi}")),
+        None => problems.push(format!("{prefix} {field}, {lo}..{hi}")),
+    }
+}
+
+fn check_macros(text: &str, lang: Lang) -> MacroCheck {
+    let mut out = MacroCheck {
+        json_error: None,
+        macros: 0,
+        steps: Vec::new(),
+        problems: Vec::new(),
+    };
+
+    let value: Value = match serde_json::from_str(text) {
+        Ok(value) => value,
+        Err(err) => {
+            out.json_error = Some(err.to_string());
+            return out;
+        }
+    };
+
+    let Some(array) = value.as_array() else {
+        out.problems.push(
+            tr(lang, "macros должен быть массивом", "macros must be an array").to_string(),
+        );
+        return out;
+    };
+
+    out.macros = array.len();
+    if array.len() > MAX_MACROS {
+        out.problems.push(format!(
+            "{}: {} > {}",
+            tr(lang, "макросов", "macros"),
+            array.len(),
+            MAX_MACROS
+        ));
+    }
+
+    for (mi, macro_value) in array.iter().enumerate() {
+        let steps = macro_value.get("steps").and_then(Value::as_array);
+        let count = steps.map_or(0, |s| s.len());
+
+        out.steps.push(count);
+
+        if count > MAX_STEPS {
+            out.problems.push(format!(
+                "{} {}: {} {} > {}",
+                tr(lang, "макрос", "macro"),
+                mi + 1,
+                tr(lang, "шагов", "steps"),
+                count,
+                MAX_STEPS
+            ));
+        }
+
+        let Some(steps) = steps else {
+            out.problems.push(format!(
+                "{} {}: {} steps[]",
+                tr(lang, "макрос", "macro"),
+                mi + 1,
+                tr(lang, "нет", "missing")
+            ));
+            continue;
+        };
+
+        for (si, step) in steps.iter().enumerate() {
+            let prefix = format!(
+                "{} {}, {} {}:",
+                tr(lang, "макрос", "macro"),
+                mi + 1,
+                tr(lang, "шаг", "step"),
+                si + 1
+            );
+            let op = step.get("op").and_then(Value::as_str).unwrap_or("");
+
+            match op {
+                "key" => {
+                    if step.get("down").and_then(Value::as_i64).is_none() {
+                        out.problems.push(format!("{prefix} down"));
+                    }
+                    check_range(&mut out.problems, &prefix, step, "usage", 0, 255);
+                    if step.get("mods").is_some() {
+                        check_range(&mut out.problems, &prefix, step, "mods", 0, 255);
+                    }
+                }
+                "mouse" => {
+                    if step.get("down").and_then(Value::as_i64).is_none() {
+                        out.problems.push(format!("{prefix} down"));
+                    }
+                    check_range(&mut out.problems, &prefix, step, "button", 1, 5);
+                }
+                "move" => {
+                    check_range(&mut out.problems, &prefix, step, "dx", -127, 127);
+                    check_range(&mut out.problems, &prefix, step, "dy", -127, 127);
+                }
+                "wheel" => {
+                    check_range(&mut out.problems, &prefix, step, "delta", -127, 127);
+                }
+                "delay" => {
+                    check_range(&mut out.problems, &prefix, step, "ms", 0, 60000);
+                }
+                "" => out.problems.push(format!("{prefix} op")),
+                other => out.problems.push(format!("{prefix} {other}")),
+            }
+        }
+    }
+
+    out
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ActionRequest {
     Capture,
@@ -1091,23 +1223,113 @@ impl eframe::App for App {
                 }
 
                 ui.add_space(6.0);
-                egui::CollapsingHeader::new(tr(self.lang, "Макросы (JSON)", "Macros (JSON)"))
-                    .show(ui, |ui| {
-                        let response = ui.add(
-                            egui::TextEdit::multiline(&mut self.macros_text)
-                                .code_editor()
-                                .desired_rows(6)
-                                .desired_width(f32::INFINITY),
+                let macros_check = check_macros(&self.macros_text, self.lang);
+                let macros_header = match &macros_check.json_error {
+                    Some(_) => tr(
+                        self.lang,
+                        "Макросы (JSON) — ошибка JSON",
+                        "Macros (JSON) — JSON error",
+                    )
+                    .to_string(),
+                    None => format!(
+                        "{} ({}/{})",
+                        tr(self.lang, "Макросы (JSON)", "Macros (JSON)"),
+                        macros_check.macros,
+                        MAX_MACROS
+                    ),
+                };
+
+                egui::CollapsingHeader::new(macros_header).default_open(true).show(ui, |ui| {
+                    let response = ui.add(
+                        egui::TextEdit::multiline(&mut self.macros_text)
+                            .code_editor()
+                            .desired_rows(6)
+                            .desired_width(f32::INFINITY),
+                    );
+                    if response.lost_focus() && response.changed() {
+                        self.pending_apply = true;
+                    }
+
+                    ui.weak(tr(
+                        self.lang,
+                        "Лимиты: до 4 макросов, до 16 шагов в макросе.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                        "Limits: up to 4 macros, up to 16 steps per macro.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                    ));
+
+                    if let Some(err) = &macros_check.json_error {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(220, 90, 90),
+                            format!("JSON: {err}"),
                         );
-                        if response.lost_focus() && response.changed() {
-                            self.pending_apply = true;
+                    } else {
+                        let count_color = if macros_check.macros > MAX_MACROS {
+                            egui::Color32::from_rgb(220, 90, 90)
+                        } else {
+                            egui::Color32::GRAY
+                        };
+                        ui.colored_label(
+                            count_color,
+                            format!(
+                                "{}: {}/{}",
+                                tr(self.lang, "Макросов", "Macros"),
+                                macros_check.macros,
+                                MAX_MACROS
+                            ),
+                        );
+
+                        for (i, count) in macros_check.steps.iter().enumerate() {
+                            let color = if *count > MAX_STEPS {
+                                egui::Color32::from_rgb(220, 90, 90)
+                            } else {
+                                egui::Color32::GRAY
+                            };
+                            ui.colored_label(
+                                color,
+                                format!(
+                                    "{} {}: {}/{} {}",
+                                    tr(self.lang, "Макрос", "Macro"),
+                                    i + 1,
+                                    count,
+                                    MAX_STEPS,
+                                    tr(self.lang, "шагов", "steps")
+                                ),
+                            );
                         }
-                        ui.weak(tr(
-                            self.lang,
-                            "Шаги: key, mouse, move, wheel, delay",
-                            "Steps: key, mouse, move, wheel, delay",
-                        ));
-                    });
+                    }
+
+                    for problem in &macros_check.problems {
+                        ui.colored_label(egui::Color32::from_rgb(220, 90, 90), problem);
+                    }
+                });
+
+                let macro_refs = [
+                    (tr(self.lang, "Нажатие", "Press"), self.cfg.press),
+                    (tr(self.lang, "Отпускание", "Release"), self.cfg.release),
+                ];
+                let mut refs_ok = true;
+                for (label, action) in macro_refs {
+                    if action.kind == ActionKind::Macro
+                        && macros_check.json_error.is_none()
+                        && action.macro_id as usize >= macros_check.macros
+                    {
+                        refs_ok = false;
+                        ui.colored_label(
+                            egui::Color32::from_rgb(220, 90, 90),
+                            format!(
+                                "{}: {} {} {} ({} {})",
+                                label,
+                                tr(self.lang, "ссылается на макрос", "refers to macro"),
+                                action.macro_id + 1,
+                                tr(self.lang, "но задано макросов", "but defines only"),
+                                macros_check.macros,
+                                tr(self.lang, "шт.", "macros")
+                            ),
+                        );
+                    }
+                }
+
+                let can_apply =
+                    macros_check.json_error.is_none() && macros_check.problems.is_empty() && refs_ok;
 
                 if self.form_snapshot() != self.saved_form {
                     ui.colored_label(
@@ -1120,7 +1342,10 @@ impl eframe::App for App {
                     if ui.button(tr(self.lang, "Прочитать", "Read")).clicked() {
                         self.load_cfg();
                     }
-                    if ui.button(tr(self.lang, "Применить", "Apply")).clicked() {
+                    if ui
+                        .add_enabled(can_apply, egui::Button::new(tr(self.lang, "Применить", "Apply")))
+                        .clicked()
+                    {
                         self.apply_cfg();
                     }
                     if ui.button(tr(self.lang, "Проверить", "Test")).clicked() {
@@ -1277,7 +1502,7 @@ fn setup_fonts(ctx: &egui::Context) {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([760.0, 380.0])
+            .with_inner_size([760.0, 600.0])
             .with_min_inner_size([560.0, 340.0]),
         ..Default::default()
     };
@@ -1330,6 +1555,29 @@ mod tests {
         assert_eq!(back.kind, ActionKind::Key);
         assert_eq!(back.usage, 104);
         assert_eq!(back.mods, 2);
+    }
+
+    #[test]
+    fn macro_limits_are_checked() {
+        let mut steps = Vec::new();
+        for _ in 0..17 {
+            steps.push(json!({"op": "delay", "ms": 10}));
+        }
+        let over = json!([{"steps": steps}]).to_string();
+        let check = check_macros(&over, Lang::En);
+        assert!(check.problems.iter().any(|p| p.contains("17") && p.contains("16")));
+
+        let bad = json!([{"steps": [{"op": "delay", "ms": 70000}]}]).to_string();
+        let check = check_macros(&bad, Lang::En);
+        assert!(check.problems.iter().any(|p| p.contains("ms=70000")));
+
+        let five = json!([[], [], [], [], []]).to_string();
+        let check = check_macros(&five, Lang::En);
+        assert!(check.problems.iter().any(|p| p.contains("5")));
+
+        let good = json!([{"steps": [{"op": "key", "down": 1, "usage": 4, "mods": 0}]}]).to_string();
+        let check = check_macros(&good, Lang::En);
+        assert!(check.json_error.is_none() && check.problems.is_empty());
     }
 
     #[test]
