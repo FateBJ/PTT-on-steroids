@@ -76,9 +76,9 @@ Bluetooth (Windows: «Удалить устройство», Android: «Забы
 }
 ```
 
-Вставь массив `macros` в JSON-редактор GUI и нажми «Применить» или правь
-`cfg.json` и используй `pedalctl set`. Шаги: `key`, `mouse`, `move`, `wheel`,
-`delay`.
+Открой окно «Макрос», нажми «Начать редактирование», вставь массив `macros`
+в JSON и нажми «Закончить и сохранить»; или правь `cfg.json` и используй
+`pedalctl set`. Шаги: `key`, `mouse`, `move`, `wheel`, `delay`.
 
 ## Если хост не подключается несмотря на pairing
 

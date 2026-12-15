@@ -81,9 +81,9 @@ A macro is a list of steps, executed by the pedal itself:
 }
 ```
 
-Paste the `macros` array into the GUI's JSON editor and press Apply, or edit
-`cfg.json` and use `pedalctl set`. Step types: `key`, `mouse`, `move`,
-`wheel`, `delay`.
+Open the Macro window, press Start editing, paste the `macros` array into the
+JSON section and press Finish and save; or edit `cfg.json` and use
+`pedalctl set`. Step types: `key`, `mouse`, `move`, `wheel`, `delay`.
 
 ## When a host does not connect despite pairing
 

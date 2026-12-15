@@ -751,13 +751,11 @@ struct App {
     macro_open: bool,
     reconnect_at: Option<std::time::Instant>,
     have_config: bool,
-    pending_apply: bool,
     saved_form: String,
     help_open: bool,
     macro_mode: MacroMode,
     macro_mods: u32,
     macro_pause_ms: u32,
-    last_edit: Option<std::time::Instant>,
     macro_edit: bool,
     macro_backup: String,
     macro_assign_press: bool,
@@ -794,13 +792,11 @@ impl App {
             } else {
                 ServiceTab::Device
             },
-            pending_apply: false,
             saved_form: String::new(),
             help_open: std::env::var("PTT_GUI_HELP").is_ok(),
             macro_mode: MacroMode::Tap,
             macro_mods: 0,
             macro_pause_ms: 100,
-            last_edit: None,
             macro_edit: false,
             macro_backup: String::new(),
             macro_assign_press: true,
@@ -900,8 +896,6 @@ impl App {
                 } else {
                     // Re-apply the local configuration after a reconnect: the
                     // pedal may have rebooted and fallen back to defaults.
-                    self.pending_apply = false;
-                    self.last_edit = None;
                     self.apply_cfg();
                 }
 
@@ -1221,7 +1215,6 @@ impl App {
 
         self.macro_edit = false;
         self.macro_backup = self.macros_text.clone();
-        self.pending_apply = false;
         self.apply_cfg();
     }
 
@@ -1235,11 +1228,6 @@ impl App {
             self.cfg.release.to_json(),
             self.macros_text
         )
-    }
-
-    fn schedule_apply(&mut self) {
-        self.pending_apply = true;
-        self.last_edit = Some(std::time::Instant::now());
     }
 
     fn handle_capture(&mut self, ctx: &egui::Context) {
@@ -1284,7 +1272,6 @@ impl App {
                 action.usage = usage;
                 action.mods = mods;
                 self.log(format!("captured {} ({usage})", key_name(usage)));
-                self.schedule_apply();
             }
             None => self.log("capture cancelled"),
         }
@@ -1492,8 +1479,6 @@ impl App {
 
         ui.add_space(6.0);
         ui.add_enabled_ui(self.pedal.is_some(), |ui| {
-            let settings_before = (self.cfg.name.clone(), self.cfg.debounce_ms);
-
             ui.horizontal(|ui| {
                 ui.label(tr(self.lang, "Имя", "Name"));
                 ui.add(egui::TextEdit::singleline(&mut self.cfg.name).desired_width(200.0));
@@ -1507,14 +1492,10 @@ impl App {
                 ui.add(egui::DragValue::new(&mut self.cfg.debounce_ms).range(2..=50));
             });
 
-            if (self.cfg.name.clone(), self.cfg.debounce_ms) != settings_before {
-                self.schedule_apply();
-            }
-
             ui.weak(tr(
                 self.lang,
-                "Изменения сохраняются автоматически",
-                "Changes are saved automatically",
+                "Изменения отправляются кнопкой «Применить»",
+                "Changes are sent with the Apply button",
             ));
         });
     }
@@ -1990,21 +1971,6 @@ impl eframe::App for App {
             }
         }
 
-        if self.pending_apply {
-            let ready = self
-                .last_edit
-                .map_or(true, |t| t.elapsed() >= std::time::Duration::from_millis(400));
-
-            if ready {
-                self.pending_apply = false;
-                if self.pedal.is_some() {
-                    self.apply_cfg();
-                }
-            } else {
-                ctx.request_repaint_after(std::time::Duration::from_millis(400));
-            }
-        }
-
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("PTT on Steroids");
@@ -2114,8 +2080,6 @@ impl eframe::App for App {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
             ui.add_enabled_ui(self.pedal.is_some(), |ui| {
-                let hold_before = self.cfg.max_hold_ms;
-
                 ui.horizontal(|ui| {
                     ui.label(tr(self.lang, "Макс. удержание, мин", "Max hold, min"));
                     let mut minutes = self.cfg.max_hold_ms as f64 / 60_000.0;
@@ -2133,13 +2097,7 @@ impl eframe::App for App {
                     ui.weak(tr(self.lang, "0 — без ограничения", "0 — unlimited"));
                 });
 
-                if self.cfg.max_hold_ms != hold_before {
-                    self.schedule_apply();
-                }
-
                 ui.add_space(6.0);
-                let press_before = self.cfg.press.to_json();
-                let release_before = self.cfg.release.to_json();
                 if let Some(request) = App::action_ui(
                     self.lang,
                     ui,
@@ -2170,12 +2128,6 @@ impl eframe::App for App {
                         }
                     }
                 }
-                if self.cfg.press.to_json() != press_before
-                    || self.cfg.release.to_json() != release_before
-                {
-                    self.schedule_apply();
-                }
-
                             let action_check = check_macros(&self.macros_text, self.lang);
                             let can_apply = action_check.json_error.is_none()
                                 && action_check.problems.is_empty();
@@ -2194,11 +2146,7 @@ impl eframe::App for App {
                         .add_enabled(can_apply, egui::Button::new(tr(self.lang, "Применить", "Apply")))
                         .clicked()
                     {
-                        self.pending_apply = false;
                         self.apply_cfg();
-                    }
-                    if ui.button(tr(self.lang, "Проверить", "Test")).clicked() {
-                        self.test_action();
                     }
                 });
 
@@ -2365,8 +2313,7 @@ impl eframe::App for App {
 
                                     action.kind = ActionKind::Key;
                                     action.usage = *usage;
-                                    self.schedule_apply();
-                                    self.key_picker = None;
+                                                        self.key_picker = None;
                                 }
                             }
                         });

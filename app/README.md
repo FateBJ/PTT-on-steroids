@@ -36,8 +36,9 @@ pedalctl dfu
 port, device name and debounce (устранение дребезга); the press/release
 action editor has a clickable keyboard layout and a clickable mouse diagram
 with labelled buttons; modifiers are selected with checkboxes or by clicking
-the modifier keys on the layout; changes to the action are saved to the pedal
-automatically; the Macro button in the top bar opens a separate macro editor
+the modifier keys on the layout. Changes are sent to the pedal with the Apply
+button (Read reloads the pedal's configuration and switches the editor to the
+stored action type); the Macro button in the top bar opens a separate macro editor
 window that loads the macro from the pedal, edits it with Start/Finish and
 save (one macro, up to 64 steps, live limit checks) and has a JSON editor for
 fine-tuning; host slots with select/pair/unpair buttons,
