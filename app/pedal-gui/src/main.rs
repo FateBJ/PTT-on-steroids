@@ -1984,15 +1984,12 @@ fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<
         let egg = |t: f32| -> egui::Pos2 {
             let s = t.sin();
             let c = t.cos();
-            let sx = s.signum() * s.abs().powf(0.75);
-            let sy = c.signum() * c.abs().powf(0.75);
             let taper = 0.92 + 0.10 * c;
-            rect.min + egui::vec2(cx + rx * sx * taper, cy - ry * sy)
+            rect.min + egui::vec2(cx + rx * s * taper, cy - ry * c)
         };
         let body: Vec<egui::Pos2> = (0..=96).map(|i| egg(i as f32 / 96.0 * tau)).collect();
 
-        let side_sc = ((cy - seam_side) / ry).clamp(-1.0, 1.0);
-        let side_c = side_sc.signum() * side_sc.abs().powf(1.0 / 0.75);
+        let side_c = ((cy - seam_side) / ry).clamp(-1.0, 1.0);
         let t_seam = side_c.acos();
         let t_seam_left = tau - t_seam;
 
@@ -2026,11 +2023,8 @@ fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<
         );
 
         let body_left_at = |y: f32| -> f32 {
-            let sc = ((cy - y) / ry).clamp(-1.0, 1.0);
-            let c = sc.signum() * sc.abs().powf(1.0 / 0.75);
-            let half = rx
-                * (1.0 - c * c).max(0.0).sqrt().powf(0.75)
-                * (0.92 + 0.10 * c);
+            let c = ((cy - y) / ry).clamp(-1.0, 1.0);
+            let half = rx * (1.0 - c * c).max(0.0).sqrt() * (0.92 + 0.10 * c);
             cx - half
         };
         let side_w = 15.0;
