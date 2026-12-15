@@ -38,8 +38,8 @@ action editor has a clickable classic 104-key keyboard layout (Esc, F1-F12,
 navigation cluster, arrows, numpad; extra F13-F24 below) and a clickable
 mouse diagram with labelled buttons; the keyboard labels can be switched
 between EN and RU (the HID key code itself is physical, the character depends
-on the OS layout); modifiers are selected with checkboxes or by clicking the
-modifier keys on the layout. The layout follows the classic ANSI keyboard, see
+on the OS layout); modifiers are toggled directly by clicking the modifier
+keys on the layout. The layout follows the classic ANSI keyboard, see
 [Wikimedia Qwerty.svg](https://commons.wikimedia.org/wiki/File:Qwerty.svg).
 
 ![Keyboard action](../docs/images/keyboard.png) Changes are sent to the pedal with the Apply

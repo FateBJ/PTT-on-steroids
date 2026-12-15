@@ -100,16 +100,6 @@ const ALL_ACTIONS: [ActionKind; 5] = [
     ActionKind::Macro,
 ];
 
-const MODS: [(&str, &str, u32); 8] = [
-    ("L Ctrl", "L Ctrl", 0x01),
-    ("L Shift", "L Shift", 0x02),
-    ("L Alt", "L Alt", 0x04),
-    ("L Win", "L Win", 0x08),
-    ("R Ctrl", "R Ctrl", 0x10),
-    ("R Shift", "R Shift", 0x20),
-    ("R Alt", "R Alt", 0x40),
-    ("R Win", "R Win", 0x80),
-];
 
 const KEYS: &[(&str, u32)] = &[
     ("A", 4), ("B", 5), ("C", 6), ("D", 7), ("E", 8), ("F", 9), ("G", 10),
@@ -1024,21 +1014,6 @@ impl App {
             ui.label(format!("{}/{}", steps.len(), MAX_STEPS));
         });
 
-        ui.horizontal_wrapped(|ui| {
-            ui.label(tr(self.lang, "Модификаторы:", "Modifiers:"));
-            for (label, bit) in [("Ctrl", 0x01u32), ("Shift", 0x02), ("Alt", 0x04), ("Win", 0x08)] {
-                let mut on = self.macro_mods & bit != 0;
-                if ui.toggle_value(&mut on, label).changed() {
-                    if on {
-                        self.macro_mods |= bit;
-                    } else {
-                        self.macro_mods &= !bit;
-                    }
-                }
-            }
-            ui.weak(tr(self.lang, "(к нажатию/тапу)", "(for press/tap)"));
-        });
-
         ui.horizontal(|ui| {
             ui.label(tr(self.lang, "Раскладка клавиатуры", "Keyboard layout"));
             ui.selectable_value(&mut self.keyboard_ru, false, "EN");
@@ -1655,15 +1630,6 @@ fn mouse_button_name(lang: Lang, button: u32) -> &'static str {
         {
             action.usage = usage;
         }
-
-        ui.horizontal(|ui| {
-            ui.weak(tr(lang, "Клавиша:", "Key:"));
-            if action.usage == 0 {
-                ui.label(tr(lang, "не выбрана", "not set"));
-            } else {
-                ui.label(key_name(action.usage));
-            }
-        });
     }
 
 
@@ -2072,24 +2038,6 @@ fn action_ui(
     match action.kind {
         ActionKind::Key => {
             App::keyboard_ui(lang, ui, action, keyboard_ru, id);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(tr(lang, "Модификаторы:", "Modifiers:"));
-                for (ru, en, bit) in MODS {
-                    let mut on = action.mods & bit != 0;
-                    if ui.checkbox(&mut on, tr(lang, ru, en)).changed() {
-                        if on {
-                            action.mods |= bit;
-                        } else {
-                            action.mods &= !bit;
-                        }
-                    }
-                }
-                ui.weak(tr(
-                    lang,
-                    "(Win — клавиша GUI: Windows/Super/Command)",
-                    "(Win — the GUI key: Windows/Super/Command)",
-                ));
-            });
         }
         ActionKind::Consumer => {
             ui.horizontal(|ui| {
