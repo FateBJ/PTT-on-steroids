@@ -199,11 +199,11 @@ struct App {
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(auto_port: Option<String>) -> Self {
         let ports = candidate_ports();
-        let port = ports.first().cloned().unwrap_or_default();
+        let port = auto_port.clone().or_else(|| ports.first().cloned()).unwrap_or_default();
 
-        Self {
+        let mut app = Self {
             lang: Lang::Ru,
             dark: true,
             pedal: None,
@@ -215,7 +215,13 @@ impl App {
             macros_text: "[]".to_string(),
             status: String::new(),
             log: Vec::new(),
+        };
+
+        if auto_port.is_some() {
+            app.connect();
         }
+
+        app
     }
 
     fn log(&mut self, message: impl Into<String>) {
@@ -286,7 +292,12 @@ impl App {
         };
 
         match pedal.hosts() {
-            Ok(value) => self.hosts = Some(value),
+            Ok(value) => {
+                self.hosts = Some(value);
+                if let Ok(info) = pedal.info() {
+                    self.info = Some(info);
+                }
+            }
             Err(err) => self.fail("hosts", err),
         }
     }
@@ -522,6 +533,19 @@ impl eframe::App for App {
                 if ui.button(tr(self.lang, "Обновить", "Refresh")).clicked() {
                     self.refresh_hosts();
                 }
+                let pairing = self
+                    .info
+                    .as_ref()
+                    .and_then(|info| info.get("pairing"))
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    == 1;
+                if pairing {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(220, 180, 70),
+                        tr(self.lang, "режим спаривания", "pairing mode"),
+                    );
+                }
             });
 
             if let Some(hosts) = self.hosts.clone() {
@@ -745,7 +769,8 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             setup_fonts(&cc.egui_ctx);
-            Ok(Box::new(App::new()))
+            let port = std::env::args().skip(1).find(|a| !a.starts_with('-'));
+            Ok(Box::new(App::new(port)))
         }),
     )
 }
