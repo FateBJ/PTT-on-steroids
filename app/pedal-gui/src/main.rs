@@ -1635,6 +1635,44 @@ fn mouse_button_name(lang: Lang, button: u32) -> &'static str {
 
 /// Draw a classic 104-key keyboard. Returns the HID usage of the clicked
 /// regular key; modifier keys toggle bits in `mods` instead.
+fn shifted_label(base: &str, ru: bool) -> String {
+    let mut chars = base.chars();
+    let Some(c) = chars.next() else {
+        return base.to_string();
+    };
+    if chars.next().is_some() {
+        return base.to_string();
+    }
+    if c.is_alphabetic() {
+        return c.to_uppercase().collect();
+    }
+    let shifted = match c {
+        '`' => "~",
+        '1' => "!",
+        '2' => if ru { "\"" } else { "@" },
+        '3' => if ru { "№" } else { "#" },
+        '4' => if ru { ";" } else { "$" },
+        '5' => "%",
+        '6' => if ru { ":" } else { "^" },
+        '7' => if ru { "?" } else { "&" },
+        '8' => "*",
+        '9' => "(",
+        '0' => ")",
+        '-' => "_",
+        '=' => "+",
+        '[' => "{",
+        ']' => "}",
+        '\\' => "|",
+        ';' => ":",
+        '\'' => "\"",
+        ',' => "<",
+        '.' => if ru { "," } else { ">" },
+        '/' => if ru { "," } else { "?" },
+        _ => return base.to_string(),
+    };
+    shifted.to_string()
+}
+
 fn classic_keyboard(
     lang: Lang,
     ui: &mut egui::Ui,
@@ -1648,21 +1686,21 @@ fn classic_keyboard(
         "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
     ];
     const QWERTY: [(&str, &str, u32); 10] = [
-        ("Q", "Й", 20), ("W", "Ц", 26), ("E", "У", 8), ("R", "К", 21),
-        ("T", "Е", 23), ("Y", "Н", 28), ("U", "Г", 24), ("I", "Ш", 12),
-        ("O", "Щ", 18), ("P", "З", 19),
+        ("q", "й", 20), ("w", "ц", 26), ("e", "у", 8), ("r", "к", 21),
+        ("t", "е", 23), ("y", "н", 28), ("u", "г", 24), ("i", "ш", 12),
+        ("o", "щ", 18), ("p", "з", 19),
     ];
     const HOME: [(&str, &str, u32); 9] = [
-        ("A", "Ф", 4), ("S", "Ы", 22), ("D", "В", 7), ("F", "А", 9),
-        ("G", "П", 10), ("H", "Р", 11), ("J", "О", 13), ("K", "Л", 14),
-        ("L", "Д", 15),
+        ("a", "ф", 4), ("s", "ы", 22), ("d", "в", 7), ("f", "а", 9),
+        ("g", "п", 10), ("h", "р", 11), ("j", "о", 13), ("k", "л", 14),
+        ("l", "д", 15),
     ];
     const EXTRA: [&str; 12] = [
         "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
     ];
     const ZXCV: [(&str, &str, u32); 7] = [
-        ("Z", "Я", 29), ("X", "Ч", 27), ("C", "С", 6), ("V", "М", 25),
-        ("B", "И", 5), ("N", "Т", 17), ("M", "Ь", 16),
+        ("z", "я", 29), ("x", "ч", 27), ("c", "с", 6), ("v", "м", 25),
+        ("b", "и", 5), ("n", "т", 17), ("m", "ь", 16),
     ];
 
     let mut keys: Vec<KbKey> = Vec::with_capacity(110);
@@ -1698,7 +1736,7 @@ fn classic_keyboard(
     k!("Pause", "Pause", 72, 17.25, 0.0, 1.0, 1.0, 0);
 
     // Number row
-    k!("`", "Ё", 53, 0.0, 1.25, 1.0, 1.0, 0);
+    k!("`", "ё", 53, 0.0, 1.25, 1.0, 1.0, 0);
     for i in 0..10usize {
         k!(DIGITS[i], DIGITS[i], 30 + i as u32, 1.0 + i as f32, 1.25, 1.0, 1.0, 0);
     }
@@ -1711,17 +1749,17 @@ fn classic_keyboard(
     for (i, (en, ru_label, usage)) in QWERTY.iter().enumerate() {
         k!(en, ru_label, *usage, 1.5 + i as f32, 2.25, 1.0, 1.0, 0);
     }
-    k!("[", "Х", 47, 11.5, 2.25, 1.0, 1.0, 0);
-    k!("]", "Ъ", 48, 12.5, 2.25, 1.0, 1.0, 0);
-    k!("\\", "/", 49, 13.5, 2.25, 1.5, 1.0, 0);
+    k!("[", "х", 47, 11.5, 2.25, 1.0, 1.0, 0);
+    k!("]", "ъ", 48, 12.5, 2.25, 1.0, 1.0, 0);
+    k!("\\", "\\", 49, 13.5, 2.25, 1.5, 1.0, 0);
 
     // Home row
     k!("Caps", "Caps", 57, 0.0, 3.25, 1.75, 1.0, 0);
     for (i, (en, ru_label, usage)) in HOME.iter().enumerate() {
         k!(en, ru_label, *usage, 1.75 + i as f32, 3.25, 1.0, 1.0, 0);
     }
-    k!(";", "Ж", 51, 10.75, 3.25, 1.0, 1.0, 0);
-    k!("'", "Э", 52, 11.75, 3.25, 1.0, 1.0, 0);
+    k!(";", "ж", 51, 10.75, 3.25, 1.0, 1.0, 0);
+    k!("'", "э", 52, 11.75, 3.25, 1.0, 1.0, 0);
     k!("Enter", "Enter", 40, 12.75, 3.25, 2.25, 1.0, 0);
 
     // Bottom letter row
@@ -1729,8 +1767,8 @@ fn classic_keyboard(
     for (i, (en, ru_label, usage)) in ZXCV.iter().enumerate() {
         k!(en, ru_label, *usage, 2.25 + i as f32, 4.25, 1.0, 1.0, 0);
     }
-    k!(",", "Б", 54, 9.25, 4.25, 1.0, 1.0, 0);
-    k!(".", "Ю", 55, 10.25, 4.25, 1.0, 1.0, 0);
+    k!(",", "б", 54, 9.25, 4.25, 1.0, 1.0, 0);
+    k!(".", "ю", 55, 10.25, 4.25, 1.0, 1.0, 0);
     k!("/", ".", 56, 11.25, 4.25, 1.0, 1.0, 0);
     k!("Shift", "Shift", 0, 12.25, 4.25, 2.75, 1.0, 0x20);
 
@@ -1829,7 +1867,13 @@ fn classic_keyboard(
             egui::StrokeKind::Inside,
         );
 
-        let label = if ru { key.ru } else { key.en };
+        let base = if ru { key.ru } else { key.en };
+        let shifted = *mods & (0x02 | 0x20) != 0;
+        let label = if shifted {
+            Self::shifted_label(base, ru)
+        } else {
+            base.to_string()
+        };
         let chars = label.chars().count();
         let size = (unit * 0.30).clamp(6.5, 11.5)
             * if chars > 4 {
