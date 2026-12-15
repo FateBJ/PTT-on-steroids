@@ -8,7 +8,16 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
+
 use serde_json::{json, Value};
+use serialport::SerialPort;
+
+#[cfg(unix)]
+type Port = serialport::TTYPort;
+#[cfg(not(unix))]
+type Port = serialport::COMPort;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -87,19 +96,32 @@ pub fn candidate_ports() -> Vec<String> {
 }
 
 pub struct Pedal {
-    port: Box<dyn serialport::SerialPort>,
+    port: Port,
     rx: Vec<u8>,
 }
 
 impl Pedal {
     pub fn open(path: &str) -> Result<Self> {
-        let mut port = serialport::new(path, 115200)
+        let mut port: Port = serialport::new(path, 115200)
             .timeout(Duration::from_millis(100))
-            .open()?;
+            .open_native()?;
 
         // A previous program may have closed the port before reading the
         // last reply; drop anything still queued so command matching stays
         // aligned.
+        #[cfg(unix)]
+        {
+            let fd = port.as_raw_fd();
+
+            unsafe {
+                let flags = libc::fcntl(fd, libc::F_GETFL);
+
+                if flags >= 0 {
+                    libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+                }
+            }
+        }
+
         let _ = port.clear(serialport::ClearBuffer::Input);
 
         Ok(Self {
@@ -132,8 +154,7 @@ impl Pedal {
     pub fn request(&mut self, cmd: &Value) -> Result<Value> {
         let mut line = serde_json::to_string(cmd)?;
         line.push('\n');
-        self.port.write_all(line.as_bytes())?;
-        self.port.flush()?;
+        self.write_all_timeout(line.as_bytes(), Duration::from_millis(800))?;
 
         // Skip unsolicited events (connection changes, pedal presses) that
         // may arrive before the reply.
@@ -146,6 +167,31 @@ impl Pedal {
     }
 
     /// Read one JSON object, skipping diagnostic lines that do not start with `{`.
+    fn write_all_timeout(&mut self, mut data: &[u8], timeout: Duration) -> Result<()> {
+        let deadline = Instant::now() + timeout;
+
+        while !data.is_empty() {
+            match self.port.write(data) {
+                Ok(0) => std::thread::sleep(Duration::from_millis(1)),
+                Ok(n) => data = &data[n..],
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::TimedOut
+                        || e.kind() == std::io::ErrorKind::WouldBlock =>
+                {
+                    if Instant::now() >= deadline {
+                        return Err(Error::Protocol("write timeout".into()));
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+
+        let _ = self.port.flush();
+
+        Ok(())
+    }
+
     fn read_json(&mut self, timeout: Duration) -> Result<Value> {
         let deadline = Instant::now() + timeout;
 
@@ -166,9 +212,14 @@ impl Pedal {
 
             let mut buf = [0u8; 256];
             match self.port.read(&mut buf) {
-                Ok(0) => {}
+                Ok(0) => std::thread::sleep(Duration::from_millis(1)),
                 Ok(n) => self.rx.extend_from_slice(&buf[..n]),
-                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::TimedOut
+                        || e.kind() == std::io::ErrorKind::WouldBlock =>
+                {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
                 Err(e) => return Err(e.into()),
             }
         }

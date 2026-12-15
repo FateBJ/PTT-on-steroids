@@ -511,6 +511,12 @@ fn key_button_width(label: &str) -> f32 {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum MainTab {
+    Action,
+    Macro,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum MacroMode {
     Tap,
     Press,
@@ -734,6 +740,8 @@ struct App {
     macro_mode: MacroMode,
     macro_mods: u32,
     macro_pause_ms: u32,
+    last_edit: Option<std::time::Instant>,
+    main_tab: MainTab,
 }
 
 impl App {
@@ -765,6 +773,12 @@ impl App {
             macro_mode: MacroMode::Tap,
             macro_mods: 0,
             macro_pause_ms: 100,
+            last_edit: None,
+            main_tab: if std::env::var("PTT_GUI_MACRO").is_ok() {
+                MainTab::Macro
+            } else {
+                MainTab::Action
+            },
         };
 
         if auto_port.is_some() {
@@ -1103,7 +1117,7 @@ impl App {
                 steps.truncate(MAX_STEPS);
             }
             self.macros_text = macro_steps_json(&steps);
-            self.pending_apply = true;
+            self.schedule_apply();
         }
     }
 
@@ -1117,6 +1131,11 @@ impl App {
             self.cfg.release.to_json(),
             self.macros_text
         )
+    }
+
+    fn schedule_apply(&mut self) {
+        self.pending_apply = true;
+        self.last_edit = Some(std::time::Instant::now());
     }
 
     fn handle_capture(&mut self, ctx: &egui::Context) {
@@ -1161,7 +1180,7 @@ impl App {
                 action.usage = usage;
                 action.mods = mods;
                 self.log(format!("captured {} ({usage})", key_name(usage)));
-                self.pending_apply = true;
+                self.schedule_apply();
             }
             None => self.log("capture cancelled"),
         }
@@ -1470,9 +1489,17 @@ impl eframe::App for App {
         self.handle_capture(ctx);
 
         if self.pending_apply {
-            self.pending_apply = false;
-            if self.pedal.is_some() {
-                self.apply_cfg();
+            let ready = self
+                .last_edit
+                .map_or(true, |t| t.elapsed() >= std::time::Duration::from_millis(400));
+
+            if ready {
+                self.pending_apply = false;
+                if self.pedal.is_some() {
+                    self.apply_cfg();
+                }
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(400));
             }
         }
 
@@ -1605,12 +1632,26 @@ impl eframe::App for App {
                 ui.colored_label(egui::Color32::from_rgb(220, 160, 60), &self.status);
             }
 
+            ui.horizontal(|ui| {
+                ui.selectable_value(
+                    &mut self.main_tab,
+                    MainTab::Action,
+                    tr(self.lang, "Действие педали", "Pedal action"),
+                );
+                ui.selectable_value(
+                    &mut self.main_tab,
+                    MainTab::Macro,
+                    tr(self.lang, "Макрос", "Macro"),
+                );
+            });
+            ui.separator();
             let scroll_height = ui.available_height();
             egui::ScrollArea::vertical()
                 .max_height(scroll_height)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-            ui.separator();
+                    match self.main_tab {
+                        MainTab::Action => {
             ui.add_enabled_ui(self.pedal.is_some(), |ui| {
                 ui.horizontal(|ui| {
                     ui.label(tr(self.lang, "Имя", "Name"));
@@ -1662,9 +1703,39 @@ impl eframe::App for App {
                 if self.cfg.press.to_json() != press_before
                     || self.cfg.release.to_json() != release_before
                 {
-                    self.pending_apply = true;
+                    self.schedule_apply();
                 }
 
+                            let action_check = check_macros(&self.macros_text, self.lang);
+                            let can_apply = action_check.json_error.is_none()
+                                && action_check.problems.is_empty();
+                if self.form_snapshot() != self.saved_form {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(220, 160, 60),
+                        tr(self.lang, "есть несохранённые изменения", "unsaved changes"),
+                    );
+                }
+
+                ui.horizontal(|ui| {
+                    if ui.button(tr(self.lang, "Прочитать", "Read")).clicked() {
+                        self.load_cfg();
+                    }
+                    if ui
+                        .add_enabled(can_apply, egui::Button::new(tr(self.lang, "Применить", "Apply")))
+                        .clicked()
+                    {
+                        self.pending_apply = false;
+                        self.apply_cfg();
+                    }
+                    if ui.button(tr(self.lang, "Проверить", "Test")).clicked() {
+                        self.test_action();
+                    }
+                });
+
+                        });
+                        }
+                        MainTab::Macro => {
+                            ui.add_enabled_ui(self.pedal.is_some(), |ui| {
                 ui.add_space(6.0);
                 let macros_check = check_macros(&self.macros_text, self.lang);
                 let macros_header = match &macros_check.json_error {
@@ -1710,7 +1781,7 @@ impl eframe::App for App {
                                 .desired_width(f32::INFINITY),
                         );
                         if response.lost_focus() && response.changed() {
-                            self.pending_apply = true;
+                            self.schedule_apply();
                         }
 
                         ui.weak(tr(
@@ -1758,35 +1829,19 @@ impl eframe::App for App {
                     }
                 }
 
-                let can_apply =
-                    macros_check.json_error.is_none() && macros_check.problems.is_empty() && refs_ok;
+                let _ = refs_ok;
 
-                if self.form_snapshot() != self.saved_form {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(220, 160, 60),
-                        tr(self.lang, "есть несохранённые изменения", "unsaved changes"),
-                    );
-                }
-
-                ui.horizontal(|ui| {
-                    if ui.button(tr(self.lang, "Прочитать", "Read")).clicked() {
-                        self.load_cfg();
-                    }
-                    if ui
-                        .add_enabled(can_apply, egui::Button::new(tr(self.lang, "Применить", "Apply")))
-                        .clicked()
-                    {
-                        self.apply_cfg();
-                    }
-                    if ui.button(tr(self.lang, "Проверить", "Test")).clicked() {
-                        self.test_action();
+                                ui.weak(tr(
+                                    self.lang,
+                                    "Изменения сохраняются в педаль автоматически",
+                                    "Changes are saved to the pedal automatically",
+                                ));
+                            });
+                        }
                     }
                 });
-
-            });
-
-            });
         });
+
 
         if self.help_open {
             let mut open = self.help_open;
@@ -1922,7 +1977,7 @@ impl eframe::App for App {
 
                                     action.kind = ActionKind::Key;
                                     action.usage = *usage;
-                                    self.pending_apply = true;
+                                    self.schedule_apply();
                                     self.key_picker = None;
                                 }
                             }
