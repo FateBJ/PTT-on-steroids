@@ -491,44 +491,6 @@ fn macro_steps_json(steps: &[MacroStep]) -> String {
     serde_json::to_string_pretty(&value).unwrap_or_else(|_| "[]".into())
 }
 
-const KEY_ROWS: &[&[(&str, u32)]] = &[
-    &[("Esc", 41), ("F1", 58), ("F2", 59), ("F3", 60), ("F4", 61), ("F5", 62), ("F6", 63), ("F7", 64), ("F8", 65), ("F9", 66), ("F10", 67), ("F11", 68), ("F12", 69)],
-    &[("`", 53), ("1", 30), ("2", 31), ("3", 32), ("4", 33), ("5", 34), ("6", 35), ("7", 36), ("8", 37), ("9", 38), ("0", 39), ("-", 45), ("=", 46), ("Bksp", 42)],
-    &[("Tab", 43), ("Q", 20), ("W", 26), ("E", 8), ("R", 21), ("T", 23), ("Y", 28), ("U", 24), ("I", 12), ("O", 18), ("P", 19), ("[", 47), ("]", 48), ("\\", 49)],
-    &[("Caps", 57), ("A", 4), ("S", 22), ("D", 7), ("F", 9), ("G", 10), ("H", 11), ("J", 13), ("K", 14), ("L", 15), (";", 51), ("'", 52), ("Enter", 40)],
-    &[("Shift", 0), ("Z", 29), ("X", 27), ("C", 6), ("V", 25), ("B", 5), ("N", 17), ("M", 16), (",", 54), (".", 55), ("/", 56), ("Shift", 0), ("Up", 82)],
-    &[("Ctrl", 0), ("Win", 0), ("Alt", 0), ("Space", 44), ("Alt", 0), ("Win", 0), ("Ctrl", 0), ("Left", 80), ("Down", 81), ("Right", 79)],
-    &[("F13", 104), ("F14", 105), ("F15", 106), ("F16", 107), ("F17", 108), ("F18", 109), ("F19", 110), ("F20", 111), ("F21", 112), ("F22", 113), ("F23", 114), ("F24", 115)],
-    &[("PrtSc", 70), ("ScrLk", 71), ("Pause", 72), ("Ins", 73), ("Home", 74), ("PgUp", 75), ("Del", 76), ("End", 77), ("PgDn", 78), ("Menu", 101)],
-];
-
-fn layout_mod_bit(label: &str) -> Option<u8> {
-    match label {
-        "Ctrl" => Some(0x01),
-        "Shift" => Some(0x02),
-        "Alt" => Some(0x04),
-        "Win" => Some(0x08),
-        _ => None,
-    }
-}
-
-fn key_button_width(label: &str) -> f32 {
-    match label {
-        "Space" => 100.0,
-        "Shift" => 52.0,
-        "Ctrl" => 42.0,
-        "Alt" => 38.0,
-        "Win" => 40.0,
-        "Caps" => 46.0,
-        "Tab" => 40.0,
-        "Enter" => 46.0,
-        "Bksp" => 44.0,
-        "PrtSc" | "ScrLk" | "Pause" | "Menu" => 44.0,
-        "Home" | "PgUp" | "PgDn" | "Ins" | "Del" | "End" => 42.0,
-        _ => 32.0,
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MacroMode {
     Tap,
@@ -730,6 +692,18 @@ impl CfgForm {
     }
 }
 
+#[derive(Clone, Copy)]
+struct KbKey {
+    en: &'static str,
+    ru: &'static str,
+    usage: u32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    modbit: u8,
+}
+
 struct App {
     lang: Lang,
     dark: bool,
@@ -759,6 +733,7 @@ struct App {
     macro_edit: bool,
     macro_backup: String,
     macro_assign_press: bool,
+    keyboard_ru: bool,
 }
 
 impl App {
@@ -800,6 +775,7 @@ impl App {
             macro_edit: false,
             macro_backup: String::new(),
             macro_assign_press: true,
+            keyboard_ru: true,
         };
 
         if auto_port.is_some() {
@@ -1063,32 +1039,29 @@ impl App {
             ui.weak(tr(self.lang, "(к нажатию/тапу)", "(for press/tap)"));
         });
 
-        for row in KEY_ROWS {
-            ui.horizontal(|ui| {
-                for (label, usage) in *row {
-                    let is_mod = *usage == 0;
-                    let mut button = egui::Button::new(*label)
-                        .min_size(egui::vec2(key_button_width(label), 24.0));
-                    if is_mod
-                        && layout_mod_bit(label)
-                            .map_or(false, |bit| self.macro_mods & bit as u32 != 0)
-                    {
-                        button = button.fill(egui::Color32::from_rgb(60, 90, 140));
-                    }
-                    if ui.add(button).clicked() {
-                        if is_mod {
-                            self.macro_mods ^= layout_mod_bit(label).unwrap_or(0) as u32;
-                        } else if macro_add_key(
-                            &mut steps,
-                            *usage as u8,
-                            self.macro_mods as u8,
-                            self.macro_mode,
-                        ) {
-                            changed = true;
-                        }
-                    }
-                }
-            });
+        ui.horizontal(|ui| {
+            ui.label(tr(self.lang, "Раскладка клавиатуры", "Keyboard layout"));
+            ui.selectable_value(&mut self.keyboard_ru, false, "EN");
+            ui.selectable_value(&mut self.keyboard_ru, true, "RU");
+        });
+        if let Some(usage) =
+            Self::classic_keyboard(
+                self.lang,
+                ui,
+                self.keyboard_ru,
+                &mut self.macro_mods,
+                None,
+                "macro_kb",
+            )
+        {
+            if macro_add_key(
+                &mut steps,
+                usage as u8,
+                self.macro_mods as u8,
+                self.macro_mode,
+            ) {
+                changed = true;
+            }
         }
 
         ui.separator();
@@ -1670,31 +1643,17 @@ fn mouse_button_name(lang: Lang, button: u32) -> &'static str {
     }
 }
 
-    fn keyboard_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
-        for row in KEY_ROWS {
-            ui.horizontal(|ui| {
-                for (label, usage) in *row {
-                    let is_mod = *usage == 0;
-                    let selected = if is_mod {
-                        layout_mod_bit(label)
-                            .map_or(false, |bit| action.mods & bit as u32 != 0)
-                    } else {
-                        action.usage == *usage
-                    };
-                    let mut button = egui::Button::new(*label)
-                        .min_size(egui::vec2(key_button_width(label), 24.0));
-                    if selected {
-                        button = button.fill(egui::Color32::from_rgb(60, 90, 140));
-                    }
-                    if ui.add(button).clicked() {
-                        if is_mod {
-                            action.mods ^= layout_mod_bit(label).unwrap_or(0) as u32;
-                        } else {
-                            action.usage = *usage;
-                        }
-                    }
-                }
-            });
+    fn keyboard_ui(
+        lang: Lang,
+        ui: &mut egui::Ui,
+        action: &mut ActionForm,
+        ru: bool,
+        id: &str,
+    ) {
+        if let Some(usage) =
+            Self::classic_keyboard(lang, ui, ru, &mut action.mods, Some(action.usage), id)
+        {
+            action.usage = usage;
         }
 
         ui.horizontal(|ui| {
@@ -1706,6 +1665,248 @@ fn mouse_button_name(lang: Lang, button: u32) -> &'static str {
             }
         });
     }
+
+
+/// Draw a classic 104-key keyboard. Returns the HID usage of the clicked
+/// regular key; modifier keys toggle bits in `mods` instead.
+fn classic_keyboard(
+    lang: Lang,
+    ui: &mut egui::Ui,
+    ru: bool,
+    mods: &mut u32,
+    selected: Option<u32>,
+    id_salt: &str,
+) -> Option<u32> {
+    const DIGITS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+    const FKEYS: [&str; 12] = [
+        "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+    ];
+    const QWERTY: [(&str, &str, u32); 10] = [
+        ("Q", "Й", 20), ("W", "Ц", 26), ("E", "У", 8), ("R", "К", 21),
+        ("T", "Е", 23), ("Y", "Н", 28), ("U", "Г", 24), ("I", "Ш", 12),
+        ("O", "Щ", 18), ("P", "З", 19),
+    ];
+    const HOME: [(&str, &str, u32); 9] = [
+        ("A", "Ф", 4), ("S", "Ы", 22), ("D", "В", 7), ("F", "А", 9),
+        ("G", "П", 10), ("H", "Р", 11), ("J", "О", 13), ("K", "Л", 14),
+        ("L", "Д", 15),
+    ];
+    const EXTRA: [&str; 12] = [
+        "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
+    ];
+    const ZXCV: [(&str, &str, u32); 7] = [
+        ("Z", "Я", 29), ("X", "Ч", 27), ("C", "С", 6), ("V", "М", 25),
+        ("B", "И", 5), ("N", "Т", 17), ("M", "Ь", 16),
+    ];
+
+    let mut keys: Vec<KbKey> = Vec::with_capacity(110);
+    macro_rules! k {
+        ($en:expr, $ru:expr, $usage:expr, $x:expr, $y:expr, $w:expr, $h:expr, $modbit:expr) => {
+            keys.push(KbKey {
+                en: $en,
+                ru: $ru,
+                usage: $usage,
+                x: $x,
+                y: $y,
+                w: $w,
+                h: $h,
+                modbit: $modbit,
+            });
+        };
+    }
+
+    // Function row
+    k!("Esc", "Esc", 41, 0.0, 0.0, 1.0, 1.0, 0);
+    for i in 0..12usize {
+        let x = if i < 4 {
+            2.0 + i as f32
+        } else if i < 8 {
+            6.5 + (i - 4) as f32
+        } else {
+            11.0 + (i - 8) as f32
+        };
+        k!(FKEYS[i], FKEYS[i], 58 + i as u32, x, 0.0, 1.0, 1.0, 0);
+    }
+    k!("PrtSc", "PrtSc", 70, 15.25, 0.0, 1.0, 1.0, 0);
+    k!("ScrLk", "ScrLk", 71, 16.25, 0.0, 1.0, 1.0, 0);
+    k!("Pause", "Pause", 72, 17.25, 0.0, 1.0, 1.0, 0);
+
+    // Number row
+    k!("`", "Ё", 53, 0.0, 1.25, 1.0, 1.0, 0);
+    for i in 0..10usize {
+        k!(DIGITS[i], DIGITS[i], 30 + i as u32, 1.0 + i as f32, 1.25, 1.0, 1.0, 0);
+    }
+    k!("-", "-", 45, 11.0, 1.25, 1.0, 1.0, 0);
+    k!("=", "=", 46, 12.0, 1.25, 1.0, 1.0, 0);
+    k!("Bksp", "Bksp", 42, 13.0, 1.25, 2.0, 1.0, 0);
+
+    // QWERTY row
+    k!("Tab", "Tab", 43, 0.0, 2.25, 1.5, 1.0, 0);
+    for (i, (en, ru_label, usage)) in QWERTY.iter().enumerate() {
+        k!(en, ru_label, *usage, 1.5 + i as f32, 2.25, 1.0, 1.0, 0);
+    }
+    k!("[", "Х", 47, 11.5, 2.25, 1.0, 1.0, 0);
+    k!("]", "Ъ", 48, 12.5, 2.25, 1.0, 1.0, 0);
+    k!("\\", "/", 49, 13.5, 2.25, 1.5, 1.0, 0);
+
+    // Home row
+    k!("Caps", "Caps", 57, 0.0, 3.25, 1.75, 1.0, 0);
+    for (i, (en, ru_label, usage)) in HOME.iter().enumerate() {
+        k!(en, ru_label, *usage, 1.75 + i as f32, 3.25, 1.0, 1.0, 0);
+    }
+    k!(";", "Ж", 51, 10.75, 3.25, 1.0, 1.0, 0);
+    k!("'", "Э", 52, 11.75, 3.25, 1.0, 1.0, 0);
+    k!("Enter", "Enter", 40, 12.75, 3.25, 2.25, 1.0, 0);
+
+    // Bottom letter row
+    k!("Shift", "Shift", 0, 0.0, 4.25, 2.25, 1.0, 0x02);
+    for (i, (en, ru_label, usage)) in ZXCV.iter().enumerate() {
+        k!(en, ru_label, *usage, 2.25 + i as f32, 4.25, 1.0, 1.0, 0);
+    }
+    k!(",", "Б", 54, 9.25, 4.25, 1.0, 1.0, 0);
+    k!(".", "Ю", 55, 10.25, 4.25, 1.0, 1.0, 0);
+    k!("/", ".", 56, 11.25, 4.25, 1.0, 1.0, 0);
+    k!("Shift", "Shift", 0, 12.25, 4.25, 2.75, 1.0, 0x20);
+
+    // Space row
+    k!("Ctrl", "Ctrl", 0, 0.0, 5.25, 1.25, 1.0, 0x01);
+    k!("Win", "Win", 0, 1.25, 5.25, 1.25, 1.0, 0x08);
+    k!("Alt", "Alt", 0, 2.5, 5.25, 1.25, 1.0, 0x04);
+    k!("Space", "Space", 44, 3.75, 5.25, 6.25, 1.0, 0);
+    k!("Alt", "Alt", 0, 10.0, 5.25, 1.25, 1.0, 0x40);
+    k!("Win", "Win", 0, 11.25, 5.25, 1.25, 1.0, 0x80);
+    k!("Menu", "Menu", 101, 12.5, 5.25, 1.25, 1.0, 0);
+    k!("Ctrl", "Ctrl", 0, 13.75, 5.25, 1.25, 1.0, 0x10);
+
+    // Navigation cluster
+    k!("Ins", "Ins", 73, 15.25, 1.25, 1.0, 1.0, 0);
+    k!("Home", "Home", 74, 16.25, 1.25, 1.0, 1.0, 0);
+    k!("PgUp", "PgUp", 75, 17.25, 1.25, 1.0, 1.0, 0);
+    k!("Del", "Del", 76, 15.25, 2.25, 1.0, 1.0, 0);
+    k!("End", "End", 77, 16.25, 2.25, 1.0, 1.0, 0);
+    k!("PgDn", "PgDn", 78, 17.25, 2.25, 1.0, 1.0, 0);
+    k!("Up", "Up", 82, 16.25, 4.25, 1.0, 1.0, 0);
+    k!("Left", "Left", 80, 15.25, 5.25, 1.0, 1.0, 0);
+    k!("Down", "Down", 81, 16.25, 5.25, 1.0, 1.0, 0);
+    k!("Right", "Right", 79, 17.25, 5.25, 1.0, 1.0, 0);
+
+    // Numeric keypad
+    k!("Num", "Num", 83, 18.5, 1.25, 1.0, 1.0, 0);
+    k!("/", "/", 84, 19.5, 1.25, 1.0, 1.0, 0);
+    k!("*", "*", 85, 20.5, 1.25, 1.0, 1.0, 0);
+    k!("-", "-", 86, 21.5, 1.25, 1.0, 1.0, 0);
+    k!("7", "7", 95, 18.5, 2.25, 1.0, 1.0, 0);
+    k!("8", "8", 96, 19.5, 2.25, 1.0, 1.0, 0);
+    k!("9", "9", 97, 20.5, 2.25, 1.0, 1.0, 0);
+    k!("+", "+", 87, 21.5, 2.25, 1.0, 2.0, 0);
+    k!("4", "4", 92, 18.5, 3.25, 1.0, 1.0, 0);
+    k!("5", "5", 93, 19.5, 3.25, 1.0, 1.0, 0);
+    k!("6", "6", 94, 20.5, 3.25, 1.0, 1.0, 0);
+    k!("1", "1", 89, 18.5, 4.25, 1.0, 1.0, 0);
+    k!("2", "2", 90, 19.5, 4.25, 1.0, 1.0, 0);
+    k!("3", "3", 91, 20.5, 4.25, 1.0, 1.0, 0);
+    k!("Enter", "Enter", 88, 21.5, 4.25, 1.0, 2.0, 0);
+    k!("0", "0", 98, 18.5, 5.25, 2.0, 1.0, 0);
+    k!(".", ".", 99, 20.5, 5.25, 1.0, 1.0, 0);
+
+    let avail = ui.available_width();
+    let unit = if avail.is_finite() {
+        (avail / 22.5).clamp(18.0, 40.0)
+    } else {
+        40.0
+    };
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(22.5 * unit, 6.25 * unit),
+        egui::Sense::hover(),
+    );
+    let painter = ui.painter_at(rect);
+    let visuals = ui.visuals().clone();
+    let text_color = visuals.text_color();
+    let outline = visuals.weak_text_color();
+    let key_fill = visuals.widgets.inactive.bg_fill;
+    let hover_fill = visuals.widgets.hovered.bg_fill;
+    let selected_fill = egui::Color32::from_rgb(70, 110, 170);
+
+    painter.rect_filled(rect, 0.2 * unit, visuals.extreme_bg_color);
+
+    let mut clicked = None;
+
+    for (index, key) in keys.iter().enumerate() {
+        let area = egui::Rect::from_min_size(
+            rect.min + egui::vec2(key.x * unit, key.y * unit),
+            egui::vec2(key.w * unit, key.h * unit),
+        )
+        .shrink(0.055 * unit);
+        let is_mod = key.modbit != 0;
+        let selected = if is_mod {
+            *mods & key.modbit as u32 != 0
+        } else {
+            selected.map_or(false, |usage| usage == key.usage)
+        };
+        let response = ui.interact(
+            area,
+            ui.id().with((id_salt, "kb", index)),
+            egui::Sense::click(),
+        );
+        let fill = if selected {
+            selected_fill
+        } else if response.hovered() {
+            hover_fill
+        } else {
+            key_fill
+        };
+        painter.rect_filled(area, 0.12 * unit, fill);
+        painter.rect_stroke(
+            area,
+            0.12 * unit,
+            egui::Stroke::new(1.0, outline),
+            egui::StrokeKind::Inside,
+        );
+
+        let label = if ru { key.ru } else { key.en };
+        let chars = label.chars().count();
+        let size = (unit * 0.30).clamp(6.5, 11.5)
+            * if chars > 4 {
+                0.72
+            } else if chars > 2 {
+                0.85
+            } else {
+                1.0
+            };
+        painter.text(
+            area.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(size),
+            if selected { egui::Color32::WHITE } else { text_color },
+        );
+
+        if response.clicked() {
+            if is_mod {
+                *mods ^= key.modbit as u32;
+            } else {
+                clicked = Some(key.usage);
+            }
+        }
+    }
+
+    ui.horizontal(|ui| {
+        ui.weak(tr(lang, "Доп. F13–F24:", "Extra F13–F24:"));
+        for (i, label) in EXTRA.iter().enumerate() {
+            let usage = 104 + i as u32;
+            let selected = selected == Some(usage);
+            let mut button = egui::Button::new(*label).min_size(egui::vec2(38.0, 22.0));
+            if selected {
+                button = button.fill(selected_fill);
+            }
+            if ui.add(button).clicked() {
+                clicked = Some(usage);
+            }
+        }
+    });
+
+    clicked
+}
 
 fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(230.0, 258.0), egui::Sense::hover());
@@ -1853,6 +2054,7 @@ fn action_ui(
     id: &str,
     label: &str,
     action: &mut ActionForm,
+    keyboard_ru: bool,
 ) -> Option<ActionRequest> {
     let mut request = None;
 
@@ -1869,7 +2071,7 @@ fn action_ui(
 
     match action.kind {
         ActionKind::Key => {
-            App::keyboard_ui(lang, ui, action);
+            App::keyboard_ui(lang, ui, action, keyboard_ru, id);
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr(lang, "Модификаторы:", "Modifiers:"));
                 for (ru, en, bit) in MODS {
@@ -2092,6 +2294,17 @@ impl eframe::App for App {
                 .show(ui, |ui| {
             ui.add_enabled_ui(self.pedal.is_some(), |ui| {
                 ui.horizontal(|ui| {
+                    ui.label(tr(self.lang, "Раскладка клавиатуры", "Keyboard layout"));
+                    ui.selectable_value(&mut self.keyboard_ru, false, "EN");
+                    ui.selectable_value(&mut self.keyboard_ru, true, "RU");
+                    ui.weak(tr(
+                        self.lang,
+                        "(меняет подписи; код клавиши физический)",
+                        "(changes labels; the key code is physical)",
+                    ));
+                });
+
+                ui.horizontal(|ui| {
                     ui.label(tr(self.lang, "Макс. удержание, мин", "Max hold, min"));
                     let mut minutes = self.cfg.max_hold_ms as f64 / 60_000.0;
                     if ui
@@ -2115,6 +2328,7 @@ impl eframe::App for App {
                     "press",
                     tr(self.lang, "Действие при нажатии", "Action on press"),
                     &mut self.cfg.press,
+                    self.keyboard_ru,
                 ) {
                     match request {
                         ActionRequest::Capture => self.capture = Some(ActionTarget::Press),
@@ -2130,6 +2344,7 @@ impl eframe::App for App {
                     "release",
                     tr(self.lang, "Действие при отпускании", "Action on release"),
                     &mut self.cfg.release,
+                    self.keyboard_ru,
                 ) {
                     match request {
                         ActionRequest::Capture => self.capture = Some(ActionTarget::Release),

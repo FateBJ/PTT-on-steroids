@@ -34,9 +34,15 @@ pedalctl dfu
 
 `pedal-gui` is the desktop configurator: the Service → Settings tab has the
 port, device name and debounce (устранение дребезга); the press/release
-action editor has a clickable keyboard layout and a clickable mouse diagram
-with labelled buttons; modifiers are selected with checkboxes or by clicking
-the modifier keys on the layout. Changes are sent to the pedal with the Apply
+action editor has a clickable classic 104-key keyboard layout (Esc, F1-F12,
+navigation cluster, arrows, numpad; extra F13-F24 below) and a clickable
+mouse diagram with labelled buttons; the keyboard labels can be switched
+between EN and RU (the HID key code itself is physical, the character depends
+on the OS layout); modifiers are selected with checkboxes or by clicking the
+modifier keys on the layout. The layout follows the classic ANSI keyboard, see
+[Wikimedia Qwerty.svg](https://commons.wikimedia.org/wiki/File:Qwerty.svg).
+
+![Keyboard action](../docs/images/keyboard.png) Changes are sent to the pedal with the Apply
 button (Read in Service → Settings reloads the pedal's configuration and
 switches the editor to the stored action type); the Macro button in the top bar opens a separate macro editor
 window that loads the macro from the pedal, edits it with Start/Finish and
