@@ -186,7 +186,9 @@ fn parse_release(value: &Value) -> Result<ReleaseInfo, String> {
 }
 
 pub fn fetch_latest_release() -> Result<ReleaseInfo, String> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    let url = std::env::var("PTT_GUI_RELEASES_API").unwrap_or_else(|_| {
+        format!("https://api.github.com/repos/{REPO}/releases/latest")
+    });
     let response = agent()
         .get(&url)
         .set("Accept", "application/vnd.github+json")

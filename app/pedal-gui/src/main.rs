@@ -58,6 +58,25 @@ fn update_progress_bar(ui: &mut egui::Ui, downloaded: u64, total: Option<u64>) {
     }
 }
 
+/// All file descriptors above stdio. Used when replacing the running AppImage:
+/// the old AppImage runtime uses a lifecycle pipe and a mount descriptor; if
+/// the new process inherits either, the old FUSE mount never unmounts.
+#[cfg(target_os = "linux")]
+fn inherited_fds() -> Vec<i32> {
+    let mut fds = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/proc/self/fd") {
+        for entry in entries.flatten() {
+            let Ok(fd) = entry.file_name().to_string_lossy().parse::<i32>() else {
+                continue;
+            };
+            if fd >= 3 {
+                fds.push(fd);
+            }
+        }
+    }
+    fds
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SlotAction {
     Select,
@@ -1598,8 +1617,24 @@ impl App {
             {
                 args.push(self.port.clone().into());
             }
-            std::process::Command::new(&update.target)
-                .args(&args)
+            let mut command = std::process::Command::new(&update.target);
+            command.args(&args);
+            #[cfg(target_os = "linux")]
+            {
+                use std::os::unix::process::CommandExt;
+                let fds = inherited_fds();
+                if !fds.is_empty() {
+                    unsafe {
+                        command.pre_exec(move || {
+                            for fd in &fds {
+                                libc::close(*fd);
+                            }
+                            Ok(())
+                        });
+                    }
+                }
+            }
+            command
                 .spawn()
                 .map_err(|err| format!("restart {}: {err}", update.target.display()))?;
             std::process::exit(0);
