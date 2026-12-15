@@ -1942,202 +1942,295 @@ fn point_in_polygon(p: egui::Pos2, poly: &[egui::Pos2]) -> bool {
     inside
 }
 
-fn polygon_center(poly: &[egui::Pos2]) -> egui::Pos2 {
-    let mut x = 0.0;
-    let mut y = 0.0;
-    for p in poly {
-        x += p.x;
-        y += p.y;
+fn stroke_polygon(painter: &egui::Painter, poly: &[egui::Pos2], stroke: egui::Stroke) {
+    if poly.len() < 2 {
+        return;
     }
-    let n = poly.len().max(1) as f32;
-    egui::pos2(x / n, y / n)
+    let mut points = poly.to_vec();
+    points.push(poly[0]);
+    painter.add(egui::Shape::line(points, stroke));
 }
 
 fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<u32> {
     let mut clicked = None;
     let avail = ui.available_width();
-    let offset = ((avail - 280.0) / 2.0).max(0.0);
+    let offset = ((avail - 300.0) / 2.0).max(0.0);
     ui.horizontal(|ui| {
         ui.add_space(offset);
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(300.0, 360.0), egui::Sense::click());
+        let painter = ui.painter_at(rect);
+        let visuals = ui.visuals().clone();
+        let text_color = visuals.text_color();
+        let weak = visuals.weak_text_color();
+        let outline = weak;
+        let bg = visuals.extreme_bg_color;
+        let body_fill = visuals.widgets.noninteractive.bg_fill;
+        let button_fill = visuals.widgets.hovered.bg_fill;
+        let strip_fill = visuals.widgets.inactive.bg_fill;
+        let hover_fill = visuals.widgets.active.bg_fill;
+        let selected_fill = egui::Color32::from_rgb(70, 110, 170);
+        let white = egui::Color32::WHITE;
 
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(280.0, 290.0), egui::Sense::click());
-    let painter = ui.painter_at(rect);
-    let visuals = ui.visuals().clone();
-    let text_color = visuals.text_color();
-    let weak = visuals.weak_text_color();
-    let outline = weak;
-    let bg = visuals.extreme_bg_color;
-    let body_fill = visuals.widgets.noninteractive.bg_fill;
-    let button_fill = visuals.widgets.inactive.bg_fill;
-    let hover_fill = visuals.widgets.hovered.bg_fill;
-    let selected_fill = egui::Color32::from_rgb(70, 110, 170);
-    let white = egui::Color32::WHITE;
+        let cx = 170.0;
+        let cy = 195.0;
+        let rx = 76.0;
+        let ry = 140.0;
+        let body_top = cy - ry;
+        let seam_center = cy - 0.24 * ry;
+        let seam_side = cy - 0.04 * ry;
+        let tau = std::f32::consts::TAU;
 
-    let cx = 150.0;
-    let cy = 140.0;
-    let rx = 68.0;
-    let ry = 100.0;
-    let body_top = cy - ry;
-    let buttons_bottom = cy - 0.16 * ry;
-    let tau = std::f32::consts::TAU;
+        let egg = |t: f32| -> egui::Pos2 {
+            let s = t.sin();
+            let c = t.cos();
+            let sx = s.signum() * s.abs().powf(0.75);
+            let sy = c.signum() * c.abs().powf(0.75);
+            let taper = 0.92 + 0.10 * c;
+            rect.min + egui::vec2(cx + rx * sx * taper, cy - ry * sy)
+        };
+        let body: Vec<egui::Pos2> = (0..=96).map(|i| egg(i as f32 / 96.0 * tau)).collect();
 
-    let egg = |t: f32| -> egui::Pos2 {
-        let s = t.sin();
-        let c = t.cos();
-        let taper = 0.90 - 0.20 * c;
-        rect.min + egui::vec2(cx + rx * s * taper, cy - ry * c)
-    };
+        let side_sc = ((cy - seam_side) / ry).clamp(-1.0, 1.0);
+        let side_c = side_sc.signum() * side_sc.abs().powf(1.0 / 0.75);
+        let t_seam = side_c.acos();
+        let t_seam_left = tau - t_seam;
 
-    let body: Vec<egui::Pos2> = (0..=96).map(|i| egg(i as f32 / 96.0 * tau)).collect();
-
-    let c_end = ((cy - buttons_bottom) / ry).clamp(-1.0, 1.0);
-    let t_right = c_end.acos();
-    let t_left = tau - t_right;
-
-    let mut left_poly: Vec<egui::Pos2> = (0..=24)
-        .map(|i| egg(tau - (tau - t_left) * (i as f32 / 24.0)))
-        .collect();
-    left_poly.push(rect.min + egui::vec2(cx, buttons_bottom));
-    left_poly.push(rect.min + egui::vec2(cx, body_top));
-
-    let mut right_poly: Vec<egui::Pos2> = (0..=24)
-        .map(|i| egg(t_right * (i as f32 / 24.0)))
-        .collect();
-    right_poly.push(rect.min + egui::vec2(cx, buttons_bottom));
-    right_poly.push(rect.min + egui::vec2(cx, body_top));
-
-    let wheel = egui::Rect::from_min_size(
-        rect.min + egui::vec2(cx - 13.0, 62.0),
-        egui::vec2(26.0, 80.0),
-    );
-    let side5 = egui::Rect::from_min_size(
-        rect.min + egui::vec2(40.0, cy - 30.0),
-        egui::vec2(56.0, 20.0),
-    );
-    let side4 = egui::Rect::from_min_size(
-        rect.min + egui::vec2(40.0, cy + 10.0),
-        egui::vec2(56.0, 20.0),
-    );
-
-    let pointer = response.hover_pos();
-    let hovered = pointer.and_then(|p| {
-        if side5.contains(p) {
-            Some(5)
-        } else if side4.contains(p) {
-            Some(4)
-        } else if wheel.contains(p) {
-            Some(3)
-        } else if Self::point_in_polygon(p, &right_poly) {
-            Some(2)
-        } else if Self::point_in_polygon(p, &left_poly) {
-            Some(1)
-        } else {
-            None
+        let mut left_poly: Vec<egui::Pos2> = (0..=24)
+            .map(|i| egg(tau - (tau - t_seam_left) * (i as f32 / 24.0)))
+            .collect();
+        let outer_left = *left_poly.last().unwrap();
+        for i in 1..=16 {
+            let u = i as f32 / 16.0;
+            let x = outer_left.x + (rect.min.x + cx - outer_left.x) * u;
+            let y = rect.min.y + seam_side + (seam_center - seam_side) * u * u;
+            left_poly.push(egui::pos2(x, y));
         }
-    });
-
-    let fill_for = |button: u32| -> egui::Color32 {
-        if selected == Some(button) {
-            selected_fill
-        } else if hovered == Some(button) {
-            hover_fill
-        } else {
-            button_fill
+        let mut right_poly: Vec<egui::Pos2> = (0..=24)
+            .map(|i| egg(t_seam * (i as f32 / 24.0)))
+            .collect();
+        let outer_right = *right_poly.last().unwrap();
+        for i in 1..=16 {
+            let u = i as f32 / 16.0;
+            let x = outer_right.x + (rect.min.x + cx - outer_right.x) * u;
+            let y = rect.min.y + seam_side + (seam_center - seam_side) * u * u;
+            right_poly.push(egui::pos2(x, y));
         }
-    };
+        let wheel = egui::Rect::from_min_size(
+            rect.min + egui::vec2(cx - 12.0, body_top + 42.0),
+            egui::vec2(24.0, 74.0),
+        );
+        let strip = egui::Rect::from_min_size(
+            rect.min + egui::vec2(cx - 24.0, body_top + 4.0),
+            egui::vec2(48.0, seam_center + 22.0 - (body_top + 4.0)),
+        );
 
-    painter.rect_filled(rect, 14.0, bg);
+        let body_left_at = |y: f32| -> f32 {
+            let sc = ((cy - y) / ry).clamp(-1.0, 1.0);
+            let c = sc.signum() * sc.abs().powf(1.0 / 0.75);
+            let half = rx
+                * (1.0 - c * c).max(0.0).sqrt().powf(0.75)
+                * (0.92 + 0.10 * c);
+            cx - half
+        };
+        let side_w = 15.0;
+        let make_side = |top: f32, height: f32| -> egui::Rect {
+            let right = body_left_at(top + height / 2.0) + 3.0;
+            egui::Rect::from_min_max(
+                rect.min + egui::vec2(right - side_w, top),
+                rect.min + egui::vec2(right, top + height),
+            )
+        };
+        let side5 = make_side(cy - 28.0, 38.0);
+        let side4 = make_side(cy + 24.0, 24.0);
 
-    painter.add(egui::Shape::convex_polygon(
-        body.clone(),
-        body_fill,
-        egui::Stroke::new(1.2, outline),
-    ));
+        let pointer = response.hover_pos();
+        let hovered = pointer.and_then(|p| {
+            if side5.contains(p) {
+                Some(5)
+            } else if side4.contains(p) {
+                Some(4)
+            } else if wheel.contains(p) {
+                Some(3)
+            } else if Self::point_in_polygon(p, &right_poly) {
+                Some(2)
+            } else if Self::point_in_polygon(p, &left_poly) {
+                Some(1)
+            } else {
+                None
+            }
+        });
+        let fill_for = |button: u32, normal: egui::Color32| -> egui::Color32 {
+            if selected == Some(button) {
+                selected_fill
+            } else if hovered == Some(button) {
+                hover_fill
+            } else {
+                normal
+            }
+        };
 
-    let left_label = tr(lang, "1 ЛКМ", "1 LMB");
-    let right_label = tr(lang, "2 ПКМ", "2 RMB");
-    let left_center = Self::polygon_center(&left_poly);
-    let right_center = Self::polygon_center(&right_poly);
-    for (button, poly, center, label) in [
-        (1u32, &left_poly, left_center, left_label),
-        (2u32, &right_poly, right_center, right_label),
-    ] {
-        let fill = fill_for(button);
-        painter.add(egui::Shape::convex_polygon(
-            poly.clone(),
-            fill,
-            egui::Stroke::new(1.0, outline),
-        ));
-    }
+        painter.rect_filled(rect, 14.0, bg);
 
-    painter.rect_filled(wheel, 10.0, fill_for(3));
-    painter.rect_stroke(
-        wheel,
-        10.0,
-        egui::Stroke::new(1.0, outline),
-        egui::StrokeKind::Inside,
-    );
-    let rib_color = if selected == Some(3) {
-        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 170)
-    } else {
-        weak
-    };
-    for i in 0..4 {
-        let y = wheel.top() + wheel.height() * (0.25 + i as f32 * 0.16);
+        // Cord and plug
+        let cord = egui::Stroke::new(2.0, outline);
         painter.line_segment(
             [
-                egui::pos2(wheel.left() + 5.0, y),
-                egui::pos2(wheel.right() - 5.0, y),
+                rect.min + egui::vec2(cx - 2.5, 8.0),
+                rect.min + egui::vec2(cx - 2.5, body_top - 26.0),
             ],
-            egui::Stroke::new(1.0, rib_color),
+            cord,
         );
-    }
-    painter.text(
-        egui::pos2(wheel.center().x, wheel.bottom() + 14.0),
-        egui::Align2::CENTER_CENTER,
-        tr(lang, "3 СКМ", "3 MMB"),
-        egui::FontId::proportional(9.5),
-        weak,
-    );
-
-    for (button, area, label) in [
-        (5u32, side5, tr(lang, "5 вперёд", "5 forward")),
-        (4u32, side4, tr(lang, "4 назад", "4 back")),
-    ] {
-        painter.rect_filled(area, 7.0, fill_for(button));
+        painter.line_segment(
+            [
+                rect.min + egui::vec2(cx + 2.5, 8.0),
+                rect.min + egui::vec2(cx + 2.5, body_top - 26.0),
+            ],
+            cord,
+        );
+        let relief = egui::Rect::from_min_size(
+            rect.min + egui::vec2(cx - 5.0, body_top - 26.0),
+            egui::vec2(10.0, 8.0),
+        );
+        painter.rect_filled(relief, 3.0, strip_fill);
         painter.rect_stroke(
-            area,
-            7.0,
+            relief,
+            3.0,
             egui::Stroke::new(1.0, outline),
             egui::StrokeKind::Inside,
         );
+        let plug = egui::Rect::from_min_size(
+            rect.min + egui::vec2(cx - 9.0, body_top - 18.0),
+            egui::vec2(18.0, 16.0),
+        );
+        painter.rect_filled(plug, 5.0, strip_fill);
+        painter.rect_stroke(
+            plug,
+            5.0,
+            egui::Stroke::new(1.0, outline),
+            egui::StrokeKind::Inside,
+        );
+
+        painter.add(egui::Shape::convex_polygon(
+            body.clone(),
+            body_fill,
+            egui::Stroke::new(1.4, outline),
+        ));
+
+        // Inner contour of the palm
+        let center = rect.min + egui::vec2(cx, cy);
+        let mut inner: Vec<egui::Pos2> = body
+            .iter()
+            .map(|p| center + (*p - center) * 0.86)
+            .collect();
+        inner.push(inner[0]);
+        painter.add(egui::Shape::line(
+            inner,
+            egui::Stroke::new(
+                1.0,
+                egui::Color32::from_rgba_unmultiplied(128, 128, 128, 80),
+            ),
+        ));
+
+        // Main buttons
+        for (button, poly) in [(1u32, &left_poly), (2u32, &right_poly)] {
+            let fill = fill_for(button, button_fill);
+            painter.add(egui::Shape::convex_polygon(
+                poly.clone(),
+                fill,
+                egui::Stroke::NONE,
+            ));
+            Self::stroke_polygon(&painter, poly, egui::Stroke::new(1.0, outline));
+        }
+
+        // Wheel housing strip
+        painter.rect_filled(strip, 20.0, strip_fill);
+        painter.rect_stroke(
+            strip,
+            20.0,
+            egui::Stroke::new(1.0, outline),
+            egui::StrokeKind::Inside,
+        );
+
+        // Scroll wheel
+        painter.rect_filled(wheel, 10.0, fill_for(3, body_fill));
+        painter.rect_stroke(
+            wheel,
+            10.0,
+            egui::Stroke::new(1.0, outline),
+            egui::StrokeKind::Inside,
+        );
+        let rib_color = if selected == Some(3) {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 170)
+        } else {
+            weak
+        };
+        for i in 0..5 {
+            let y = wheel.top() + wheel.height() * (0.18 + i as f32 * 0.16);
+            painter.line_segment(
+                [
+                    egui::pos2(wheel.left() + 5.0, y),
+                    egui::pos2(wheel.right() - 5.0, y),
+                ],
+                egui::Stroke::new(1.0, rib_color),
+            );
+        }
+
+        // Side buttons
+        for (button, area) in [(5u32, side5), (4u32, side4)] {
+            painter.rect_filled(area, 7.0, fill_for(button, strip_fill));
+            painter.rect_stroke(
+                area,
+                7.0,
+                egui::Stroke::new(1.0, outline),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        // Labels
+        let label_y = body_top + (seam_center - body_top) * 0.55;
         painter.text(
-            area.center(),
+            rect.min + egui::vec2(cx - 44.0, label_y),
             egui::Align2::CENTER_CENTER,
-            label,
-            egui::FontId::proportional(8.5),
-            if selected == Some(button) {
+            tr(lang, "1 ЛКМ", "1 LMB"),
+            egui::FontId::proportional(12.0),
+            if selected == Some(1) {
                 white
             } else {
                 text_color
             },
         );
-    }
-
-        for (button, center, label) in [
-            (1u32, left_center, left_label),
-            (2u32, right_center, right_label),
+        painter.text(
+            rect.min + egui::vec2(cx + 44.0, label_y),
+            egui::Align2::CENTER_CENTER,
+            tr(lang, "2 ПКМ", "2 RMB"),
+            egui::FontId::proportional(12.0),
+            if selected == Some(2) {
+                white
+            } else {
+                text_color
+            },
+        );
+        painter.text(
+            egui::pos2(strip.center().x, strip.bottom() + 16.0),
+            egui::Align2::CENTER_CENTER,
+            tr(lang, "3 СКМ", "3 MMB"),
+            egui::FontId::proportional(9.5),
+            weak,
+        );
+        for (button, area, label) in [
+            (5u32, side5, tr(lang, "5 вперёд", "5 forward")),
+            (4u32, side4, tr(lang, "4 назад", "4 back")),
         ] {
             painter.text(
-                center + egui::vec2(0.0, 8.0),
-                egui::Align2::CENTER_CENTER,
+                egui::pos2(area.left() - 8.0, area.center().y),
+                egui::Align2::RIGHT_CENTER,
                 label,
-                egui::FontId::proportional(12.0),
+                egui::FontId::proportional(8.5),
                 if selected == Some(button) {
-                    white
-                } else {
                     text_color
+                } else {
+                    weak
                 },
             );
         }
