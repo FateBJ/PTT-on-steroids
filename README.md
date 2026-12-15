@@ -17,6 +17,7 @@ Service window (device information, firmware/GUI updates, settings, hosts, log):
 - **3 hosts**, switched by a dedicated physical button with LED indication
 - **Flexible actions**: a key, a modifier combo, a media key, a mouse button, mouse movement or a macro with delays — on press and on release
 - **Native configurator** for Windows and Linux, plus a single-file Linux AppImage
+- **Windows renders through Direct3D 12** (wgpu, with WARP fallback), so it also works in VirtualBox and Remote Desktop; the `.exe` is statically linked and needs no VC++ redistributable
 - **4000 mAh Li-Po**: months of standby with the BLE link kept alive
 - **Firmware and GUI updates**: Service → Updates downloads the latest firmware from GitHub and flashes it via UF2; the GUI checks GitHub releases and updates itself
 
@@ -99,6 +100,8 @@ cargo build --release --manifest-path app/Cargo.toml
   busy; remove or block the pedal on that computer while pairing another host.
 - BLE behaviour is verified on Linux; Windows binaries are built by CI but the
   radio path has not been tested there yet.
+- Windows startup errors are written to `%LOCALAPPDATA%\PTT on Steroids\gui.log`
+  and shown in a message box.
 - GUI self-update replaces the executable (or AppImage) in place, so it needs
   write access to that file/directory. The firmware flasher always uses the
   latest GitHub release, so a new firmware becomes available there after it is

@@ -11,3 +11,11 @@ libc = "0.2"
 pedal-core = { path = "../pedal-core" }
 serde_json = "1.0"
 ureq = "2.12"
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.31", features = ["wgpu"] }
+wgpu = { version = "24", default-features = false, features = ["dx12"] }
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }

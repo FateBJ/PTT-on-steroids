@@ -1,3 +1,4 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! pedal-gui - desktop configurator for the PTT on Steroids pedal.
 
 use eframe::egui;
@@ -3373,7 +3374,68 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+#[cfg(windows)]
+fn windows_log_path() -> std::path::PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+        })
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("PTT on Steroids").join("gui.log")
+}
+
+#[cfg(windows)]
+fn report_windows_error(message: &str) {
+    use std::io::Write as _;
+
+    let path = windows_log_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(file, "{message}\n");
+    }
+
+    let text = format!("{message}\n\nЛог: {}", path.display());
+    let title: Vec<u16> = "PTT on Steroids"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let text: Vec<u16> = text
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            windows_sys::Win32::UI::WindowsAndMessaging::MB_OK
+                | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(windows)]
+fn install_windows_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        report_windows_error(&format!("panic: {info}"));
+    }));
+}
+
 fn main() -> eframe::Result<()> {
+    #[cfg(windows)]
+    install_windows_panic_hook();
+
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([760.0, 760.0])
         .with_min_inner_size([600.0, 520.0]);
@@ -3382,12 +3444,22 @@ fn main() -> eframe::Result<()> {
         viewport = viewport.with_always_on_top();
     }
 
+    #[cfg(windows)]
+    let renderer = if std::env::var("PTT_GUI_RENDERER").as_deref() == Ok("glow") {
+        eframe::Renderer::Glow
+    } else {
+        eframe::Renderer::Wgpu
+    };
+    #[cfg(not(windows))]
+    let renderer = eframe::Renderer::Glow;
+
     let options = eframe::NativeOptions {
         viewport,
+        renderer,
         ..Default::default()
     };
 
-    eframe::run_native(
+    let result = eframe::run_native(
         "PTT Pedal",
         options,
         Box::new(|cc| {
@@ -3395,7 +3467,16 @@ fn main() -> eframe::Result<()> {
             let port = std::env::args().skip(1).find(|a| !a.starts_with('-'));
             Ok(Box::new(App::new(port)))
         }),
-    )
+    );
+
+    #[cfg(windows)]
+    if let Err(err) = &result {
+        report_windows_error(&format!(
+            "PTT on Steroids не удалось запустить / failed to start:\n{err}"
+        ));
+    }
+
+    result
 }
 
 
