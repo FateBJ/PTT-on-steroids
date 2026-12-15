@@ -6,6 +6,10 @@ The pedal presents itself to the host as a real HID keyboard and mouse. The oper
 
 ![Configurator](docs/images/gui.png)
 
+Service window (device information, hosts, log):
+
+![Service](docs/images/service.png)
+
 ## Features
 
 - **BLE HID**: keyboard, mouse and consumer control in one connection

@@ -180,6 +180,13 @@ enum ActionTarget {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum ServiceTab {
+    Device,
+    Hosts,
+    Log,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum ServiceAction {
     Dfu,
     NewIdentity,
@@ -322,6 +329,8 @@ struct App {
     key_picker: Option<ActionTarget>,
     key_query: String,
     confirm: Option<ServiceAction>,
+    service_open: bool,
+    service_tab: ServiceTab,
 }
 
 impl App {
@@ -345,6 +354,8 @@ impl App {
             key_picker: None,
             key_query: String::new(),
             confirm: None,
+            service_open: std::env::var("PTT_GUI_SERVICE").is_ok(),
+            service_tab: ServiceTab::Device,
         };
 
         if auto_port.is_some() {
@@ -585,207 +596,17 @@ impl App {
         }
     }
 
-    fn refresh_ports(&mut self) {
-        self.ports = candidate_ports();
-        if self.port.is_empty() {
-            self.port = self.ports.first().cloned().unwrap_or_default();
-        }
-        self.log("ports refreshed");
-    }
-
-fn action_ui(
-    lang: Lang,
-    ui: &mut egui::Ui,
-    id: &str,
-    label: &str,
-    action: &mut ActionForm,
-) -> Option<ActionRequest> {
-    let mut request = None;
-
-    ui.horizontal(|ui| {
-        ui.label(label);
-        egui::ComboBox::from_id_salt(id)
-            .selected_text(action.kind.label(lang))
-            .show_ui(ui, |ui| {
-                for kind in ALL_ACTIONS {
-                    ui.selectable_value(&mut action.kind, kind, kind.label(lang));
-                }
-            });
-    });
-
-    match action.kind {
-        ActionKind::Key => {
-            ui.horizontal(|ui| {
-                ui.label(tr(lang, "Клавиша", "Key"));
-                ui.monospace(key_name(action.usage));
-                if ui.button(tr(lang, "Выбрать…", "Choose…")).clicked() {
-                    request = Some(ActionRequest::Pick);
-                }
-                if ui.button(tr(lang, "Захватить", "Capture")).clicked() {
-                    request = Some(ActionRequest::Capture);
-                }
-                ui.label(tr(lang, "код", "code"));
-                ui.add(egui::DragValue::new(&mut action.usage).range(0..=255));
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.label(tr(lang, "Модификаторы:", "Modifiers:"));
-                for (name, bit) in MODS {
-                    let mut on = action.mods & bit != 0;
-                    if ui.checkbox(&mut on, name).changed() {
-                        if on {
-                            action.mods |= bit;
-                        } else {
-                            action.mods &= !bit;
-                        }
-                    }
-                }
-            });
-        }
-        ActionKind::Consumer => {
-            ui.horizontal(|ui| {
-                ui.label(tr(lang, "Код consumer", "Consumer usage"));
-                ui.add(egui::DragValue::new(&mut action.usage).range(0..=1023));
-            });
-        }
-        ActionKind::Mouse => {
-            ui.horizontal(|ui| {
-                ui.label(tr(lang, "Кнопка", "Button"));
-                ui.add(egui::DragValue::new(&mut action.button).range(1..=5));
-            });
-        }
-        ActionKind::None => {}
-    }
-
-    ui.separator();
-    request
-}
-
-
-}
-
-impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        ctx.set_visuals(if self.dark {
-            egui::Visuals::dark()
-        } else {
-            egui::Visuals::light()
-        });
-        self.handle_capture(ctx);
-
-        egui::TopBottomPanel::top("top").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("PTT on Steroids");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button(if self.dark {
-                            tr(self.lang, "Светлая", "Light")
-                        } else {
-                            tr(self.lang, "Тёмная", "Dark")
-                        })
-                        .clicked()
-                    {
-                        self.dark = !self.dark;
-                    }
-                    if ui.button("EN / RU").clicked() {
-                        self.lang = match self.lang {
-                            Lang::Ru => Lang::En,
-                            Lang::En => Lang::Ru,
-                        };
-                    }
-                });
-            });
-            ui.horizontal(|ui| {
-                ui.menu_button(tr(self.lang, "Сервис", "Service"), |ui| {
-                    if ui
-                        .button(tr(
-                            self.lang,
-                            "Перезагрузить в загрузчик (DFU)",
-                            "Reboot to bootloader (DFU)",
-                        ))
-                        .clicked()
-                    {
-                        self.confirm = Some(ServiceAction::Dfu);
-                        ui.close_menu();
-                    }
-                    if ui
-                        .button(tr(self.lang, "Новый BLE ID", "New BLE identity"))
-                        .clicked()
-                    {
-                        self.confirm = Some(ServiceAction::NewIdentity);
-                        ui.close_menu();
-                    }
-                    if ui
-                        .button(tr(
-                            self.lang,
-                            "Отвязать все слоты",
-                            "Unpair all slots",
-                        ))
-                        .clicked()
-                    {
-                        self.confirm = Some(ServiceAction::UnpairAll);
-                        ui.close_menu();
-                    }
-                    if ui
-                        .button(tr(
-                            self.lang,
-                            "Сбросить настройки",
-                            "Reset configuration",
-                        ))
-                        .clicked()
-                    {
-                        self.confirm = Some(ServiceAction::ResetConfig);
-                        ui.close_menu();
-                    }
-                });
-            });
-        });
-
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tr(self.lang, "Порт", "Port"));
-                let ports = self.ports.clone();
-                egui::ComboBox::from_id_salt("port")
-                    .selected_text(if self.port.is_empty() {
-                        "-".to_string()
-                    } else {
-                        self.port.clone()
-                    })
-                    .show_ui(ui, |ui| {
-                        for path in &ports {
-                            ui.selectable_value(&mut self.port, path.clone(), path);
-                        }
-                    });
-
-                if ui.button(tr(self.lang, "Обновить", "Refresh")).clicked() {
-                    self.refresh_ports();
-                }
-
-                if self.pedal.is_none() {
-                    if ui
-                        .button(tr(self.lang, "Подключить", "Connect"))
-                        .clicked()
-                    {
-                        self.connect();
-                    }
-                } else if ui
-                    .button(tr(self.lang, "Отключить", "Disconnect"))
-                    .clicked()
-                {
-                    self.disconnect();
-                }
-            });
-
-            if !self.status.is_empty() {
-                ui.colored_label(egui::Color32::from_rgb(220, 160, 60), &self.status);
-            }
-
+    fn service_device_ui(&mut self, ui: &mut egui::Ui) {
             if let Some(info) = &self.info {
                 ui.separator();
                 egui::Grid::new("info_grid")
                     .num_columns(2)
                     .spacing([16.0, 4.0])
                     .show(ui, |ui| {
-                        for key in ["fw", "hw", "hid", "ble", "conn", "slot"] {
+                        for key in [
+                            "fw", "hw", "hid", "hid_err", "ble", "ble_err", "conn", "slot",
+                            "pairing", "sec", "adv_err", "tx",
+                        ] {
                             if let Some(value) = info.get(key) {
                                 ui.label(key);
                                 ui.label(value.to_string());
@@ -795,11 +616,9 @@ impl eframe::App for App {
                     });
             }
 
-            let scroll_height = ui.available_height();
-            egui::ScrollArea::vertical()
-                .max_height(scroll_height)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
+    }
+
+    fn service_hosts_ui(&mut self, ui: &mut egui::Ui) {
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(tr(self.lang, "Хосты", "Hosts"));
@@ -916,6 +735,242 @@ impl eframe::App for App {
                 }
             }
 
+    }
+
+    fn service_log_ui(&mut self, ui: &mut egui::Ui) {
+        if ui.button(tr(self.lang, "Очистить", "Clear")).clicked() {
+            self.log.clear();
+        }
+            ui.separator();
+            ui.label(tr(self.lang, "Журнал", "Log"));
+            egui::ScrollArea::vertical()
+                .stick_to_bottom(true)
+                .max_height(140.0)
+                .show(ui, |ui| {
+                    for line in &self.log {
+                        ui.monospace(line);
+                    }
+                });
+    }
+
+    fn refresh_ports(&mut self) {
+        self.ports = candidate_ports();
+        if self.port.is_empty() {
+            self.port = self.ports.first().cloned().unwrap_or_default();
+        }
+        self.log("ports refreshed");
+    }
+
+fn action_ui(
+    lang: Lang,
+    ui: &mut egui::Ui,
+    id: &str,
+    label: &str,
+    action: &mut ActionForm,
+) -> Option<ActionRequest> {
+    let mut request = None;
+
+    ui.horizontal(|ui| {
+        ui.label(label);
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(action.kind.label(lang))
+            .show_ui(ui, |ui| {
+                for kind in ALL_ACTIONS {
+                    ui.selectable_value(&mut action.kind, kind, kind.label(lang));
+                }
+            });
+    });
+
+    match action.kind {
+        ActionKind::Key => {
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "Клавиша", "Key"));
+                ui.monospace(key_name(action.usage));
+                if ui.button(tr(lang, "Выбрать…", "Choose…")).clicked() {
+                    request = Some(ActionRequest::Pick);
+                }
+                if ui.button(tr(lang, "Захватить", "Capture")).clicked() {
+                    request = Some(ActionRequest::Capture);
+                }
+                ui.label(tr(lang, "код", "code"));
+                ui.add(egui::DragValue::new(&mut action.usage).range(0..=255));
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr(lang, "Модификаторы:", "Modifiers:"));
+                for (name, bit) in MODS {
+                    let mut on = action.mods & bit != 0;
+                    if ui.checkbox(&mut on, name).changed() {
+                        if on {
+                            action.mods |= bit;
+                        } else {
+                            action.mods &= !bit;
+                        }
+                    }
+                }
+            });
+        }
+        ActionKind::Consumer => {
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "Код consumer", "Consumer usage"));
+                ui.add(egui::DragValue::new(&mut action.usage).range(0..=1023));
+            });
+        }
+        ActionKind::Mouse => {
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "Кнопка", "Button"));
+                ui.add(egui::DragValue::new(&mut action.button).range(1..=5));
+            });
+        }
+        ActionKind::None => {}
+    }
+
+    ui.separator();
+    request
+}
+
+
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        ctx.set_visuals(if self.dark {
+            egui::Visuals::dark()
+        } else {
+            egui::Visuals::light()
+        });
+        self.handle_capture(ctx);
+
+        egui::TopBottomPanel::top("top").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading("PTT on Steroids");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(if self.dark {
+                            tr(self.lang, "Светлая", "Light")
+                        } else {
+                            tr(self.lang, "Тёмная", "Dark")
+                        })
+                        .clicked()
+                    {
+                        self.dark = !self.dark;
+                    }
+                    if ui.button("EN / RU").clicked() {
+                        self.lang = match self.lang {
+                            Lang::Ru => Lang::En,
+                            Lang::En => Lang::Ru,
+                        };
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.menu_button(tr(self.lang, "Сервис", "Service"), |ui| {
+                    if ui
+                        .button(tr(self.lang, "Информация об устройстве", "Device information"))
+                        .clicked()
+                    {
+                        self.service_tab = ServiceTab::Device;
+                        self.service_open = true;
+                        ui.close_menu();
+                    }
+                    if ui.button(tr(self.lang, "Хосты", "Hosts")).clicked() {
+                        self.service_tab = ServiceTab::Hosts;
+                        self.service_open = true;
+                        ui.close_menu();
+                    }
+                    if ui.button(tr(self.lang, "Журнал", "Log")).clicked() {
+                        self.service_tab = ServiceTab::Log;
+                        self.service_open = true;
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui
+                        .button(tr(
+                            self.lang,
+                            "Перезагрузить в загрузчик (DFU)",
+                            "Reboot to bootloader (DFU)",
+                        ))
+                        .clicked()
+                    {
+                        self.confirm = Some(ServiceAction::Dfu);
+                        ui.close_menu();
+                    }
+                    if ui
+                        .button(tr(self.lang, "Новый BLE ID", "New BLE identity"))
+                        .clicked()
+                    {
+                        self.confirm = Some(ServiceAction::NewIdentity);
+                        ui.close_menu();
+                    }
+                    if ui
+                        .button(tr(
+                            self.lang,
+                            "Отвязать все слоты",
+                            "Unpair all slots",
+                        ))
+                        .clicked()
+                    {
+                        self.confirm = Some(ServiceAction::UnpairAll);
+                        ui.close_menu();
+                    }
+                    if ui
+                        .button(tr(
+                            self.lang,
+                            "Сбросить настройки",
+                            "Reset configuration",
+                        ))
+                        .clicked()
+                    {
+                        self.confirm = Some(ServiceAction::ResetConfig);
+                        ui.close_menu();
+                    }
+                });
+            });
+        });
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr(self.lang, "Порт", "Port"));
+                let ports = self.ports.clone();
+                egui::ComboBox::from_id_salt("port")
+                    .selected_text(if self.port.is_empty() {
+                        "-".to_string()
+                    } else {
+                        self.port.clone()
+                    })
+                    .show_ui(ui, |ui| {
+                        for path in &ports {
+                            ui.selectable_value(&mut self.port, path.clone(), path);
+                        }
+                    });
+
+                if ui.button(tr(self.lang, "Обновить", "Refresh")).clicked() {
+                    self.refresh_ports();
+                }
+
+                if self.pedal.is_none() {
+                    if ui
+                        .button(tr(self.lang, "Подключить", "Connect"))
+                        .clicked()
+                    {
+                        self.connect();
+                    }
+                } else if ui
+                    .button(tr(self.lang, "Отключить", "Disconnect"))
+                    .clicked()
+                {
+                    self.disconnect();
+                }
+            });
+
+            if !self.status.is_empty() {
+                ui.colored_label(egui::Color32::from_rgb(220, 160, 60), &self.status);
+            }
+
+            let scroll_height = ui.available_height();
+            egui::ScrollArea::vertical()
+                .max_height(scroll_height)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
             ui.separator();
             ui.add_enabled_ui(self.pedal.is_some(), |ui| {
                 ui.horizontal(|ui| {
@@ -964,6 +1019,22 @@ impl eframe::App for App {
                     }
                 }
 
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new(tr(self.lang, "Макросы (JSON)", "Macros (JSON)"))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.macros_text)
+                                .code_editor()
+                                .desired_rows(6)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.weak(tr(
+                            self.lang,
+                            "Шаги: key, mouse, move, wheel, delay",
+                            "Steps: key, mouse, move, wheel, delay",
+                        ));
+                    });
+
                 ui.horizontal(|ui| {
                     if ui.button(tr(self.lang, "Прочитать", "Read")).clicked() {
                         self.load_cfg();
@@ -978,18 +1049,47 @@ impl eframe::App for App {
 
             });
 
-            ui.separator();
-            ui.label(tr(self.lang, "Журнал", "Log"));
-            egui::ScrollArea::vertical()
-                .stick_to_bottom(true)
-                .max_height(140.0)
-                .show(ui, |ui| {
-                    for line in &self.log {
-                        ui.monospace(line);
-                    }
-                });
             });
         });
+
+        if self.service_open {
+            let mut open = self.service_open;
+
+            egui::Window::new(tr(self.lang, "Сервис", "Service"))
+                .open(&mut open)
+                .default_width(640.0)
+                .default_height(520.0)
+                .resizable(true)
+                .collapsible(false)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(
+                            &mut self.service_tab,
+                            ServiceTab::Device,
+                            tr(self.lang, "Устройство", "Device"),
+                        );
+                        ui.selectable_value(
+                            &mut self.service_tab,
+                            ServiceTab::Hosts,
+                            tr(self.lang, "Хосты", "Hosts"),
+                        );
+                        ui.selectable_value(
+                            &mut self.service_tab,
+                            ServiceTab::Log,
+                            tr(self.lang, "Журнал", "Log"),
+                        );
+                    });
+                    ui.separator();
+
+                    match self.service_tab {
+                        ServiceTab::Device => self.service_device_ui(ui),
+                        ServiceTab::Hosts => self.service_hosts_ui(ui),
+                        ServiceTab::Log => self.service_log_ui(ui),
+                    }
+                });
+
+            self.service_open = open;
+        }
 
         if let Some(target) = self.key_picker {
             let mut open = true;
@@ -1095,8 +1195,8 @@ fn setup_fonts(ctx: &egui::Context) {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([760.0, 900.0])
-            .with_min_inner_size([560.0, 520.0]),
+            .with_inner_size([760.0, 380.0])
+            .with_min_inner_size([560.0, 340.0]),
         ..Default::default()
     };
 

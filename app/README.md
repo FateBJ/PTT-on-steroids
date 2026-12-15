@@ -38,9 +38,11 @@ key combination by pressing it), host slots with select/pair/unpair buttons,
 macros JSON editor,
 RU/EN and dark/light themes. Start it with a port argument (`pedal-gui /dev/ttyACM0`, `pedal-gui COM3`)
 to connect immediately; the host list shows a pairing-mode hint when the active
-slot is empty. The Service menu (top bar) holds DFU, a new BLE identity (clears bonds and the
-IRK and reboots the pedal), unpairing all slots and resetting the
-configuration; each destructive action asks for confirmation. Use a new BLE
+slot is empty. The Service menu (top bar) opens a Service window with three tabs — device
+information (firmware, radio, counters, security state), host slots
+(select/pair/unpair/refresh) and the log — and also holds DFU, a new BLE
+identity (clears bonds and the IRK and reboots the pedal), unpairing all slots
+and resetting the configuration; each destructive action asks for confirmation. Use a new BLE
 identity when a host keeps a stale key and refuses to pair, and also forget the
 device on that host.
 
