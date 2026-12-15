@@ -49,6 +49,18 @@ jobs:
       - run: cargo build --release --manifest-path app/Cargo.toml
         env:
           PTT_GUI_VERSION: ${{ github.ref_name }}
+      - name: Build Linux AppImage
+        if: runner.os == 'Linux'
+        run: tools/build-appimage.sh
+        env:
+          PTT_GUI_VERSION: ${{ github.ref_name }}
+      - name: Upload Linux AppImage
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-ubuntu-latest-appimage
+          path: build/appimage/pedal-gui-x86_64.AppImage
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: app-${{ matrix.os }}
@@ -75,5 +87,6 @@ jobs:
             artifacts/firmware/ptt-pedal.uf2 \
             artifacts/app-ubuntu-latest/pedalctl \
             artifacts/app-ubuntu-latest/pedal-gui \
+            artifacts/app-ubuntu-latest-appimage/pedal-gui-x86_64.AppImage \
             artifacts/app-windows-latest/pedalctl.exe \
             artifacts/app-windows-latest/pedal-gui.exe

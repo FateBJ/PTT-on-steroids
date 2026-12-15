@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PTT on Steroids
+Comment=Configurator for the PTT on Steroids pedal
+Exec=pedal-gui
+Icon=pedal-gui
+Terminal=false
+Categories=Utility;Settings;HardwareSettings;
+StartupWMClass=pedal-gui

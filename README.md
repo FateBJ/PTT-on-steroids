@@ -16,7 +16,7 @@ Service window (device information, firmware/GUI updates, settings, hosts, log):
 - **USB HID**: wired mode with zero latency, also used for configuration
 - **3 hosts**, switched by a dedicated physical button with LED indication
 - **Flexible actions**: a key, a modifier combo, a media key, a mouse button, mouse movement or a macro with delays — on press and on release
-- **Native configurator** for Windows and Linux: a single binary with no runtime dependencies
+- **Native configurator** for Windows and Linux, plus a single-file Linux AppImage
 - **4000 mAh Li-Po**: months of standby with the BLE link kept alive
 - **Firmware and GUI updates**: Service → Updates downloads the latest firmware from GitHub and flashes it via UF2; the GUI checks GitHub releases and updates itself
 
@@ -26,7 +26,12 @@ Prebuilt binaries (`pedalctl`, `pedal-gui` for Windows and Linux) and the
 firmware `ptt-pedal.uf2` are attached to
 [releases](https://github.com/FateBJ/PTT-on-steroids/releases).
 
+Linux users can also download `pedal-gui-x86_64.AppImage` — a single
+executable for desktop distributions. Run it after `chmod +x`; if FUSE is not
+available, use `./pedal-gui-x86_64.AppImage --appimage-extract-and-run`.
+
 The GUI can check for and install newer releases from **Service → Updates**.
+When started from the AppImage, the updater replaces the AppImage file itself.
 The latest firmware from GitHub is available there as well.
 
 ## Hardware
@@ -94,9 +99,12 @@ cargo build --release --manifest-path app/Cargo.toml
   busy; remove or block the pedal on that computer while pairing another host.
 - BLE behaviour is verified on Linux; Windows binaries are built by CI but the
   radio path has not been tested there yet.
-- GUI self-update replaces the executable in place, so it needs write access to
-  that file/directory. The firmware flasher always uses the latest GitHub
-  release, so a new firmware becomes available there after it is released.
+- GUI self-update replaces the executable (or AppImage) in place, so it needs
+  write access to that file/directory. The firmware flasher always uses the
+  latest GitHub release, so a new firmware becomes available there after it is
+  released.
+- The AppImage uses the desktop's X11/Wayland and OpenGL libraries; GPU drivers
+  are always supplied by the host system.
 
 ## License
 
