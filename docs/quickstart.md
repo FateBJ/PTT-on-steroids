@@ -44,7 +44,8 @@ pedalctl set cfg.json
 pedalctl test
 ```
 
-Or start `pedal-gui`, open Service → Settings, pick the port and press Connect.
+Or start `pedal-gui`; with no port argument it finds the pedal automatically.
+A specific port can still be selected in Service → Settings.
 
 ## 4. Pair a host
 

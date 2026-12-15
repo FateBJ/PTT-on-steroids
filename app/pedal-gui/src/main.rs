@@ -831,6 +831,21 @@ impl App {
 
         if auto_port.is_some() {
             app.connect();
+        } else {
+            // A desktop / AppImage launch has no port argument. Detect the
+            // pedal automatically and keep looking for it if it is not
+            // plugged in yet.
+            match Pedal::open_auto_path() {
+                Ok((pedal, path)) => {
+                    app.port = path;
+                    app.attach(pedal, true);
+                }
+                Err(_) => {
+                    app.reconnect_at = Some(
+                        std::time::Instant::now() + Duration::from_millis(500),
+                    );
+                }
+            }
         }
 
         app
