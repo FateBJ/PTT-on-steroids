@@ -408,8 +408,8 @@ impl MacroStep {
             MacroOp::Mouse => {
                 let button = match self.button {
                     1 => tr(lang, "ЛКМ", "LMB"),
-                    2 => tr(lang, "СКМ", "MMB"),
-                    3 => tr(lang, "ПКМ", "RMB"),
+                    2 => tr(lang, "ПКМ", "RMB"),
+                    3 => tr(lang, "СКМ", "MMB"),
                     4 => tr(lang, "Назад", "Back"),
                     _ => tr(lang, "Вперёд", "Forward"),
                 };
@@ -1038,8 +1038,8 @@ impl App {
             ui.label(tr(self.lang, "Мышь:", "Mouse:"));
             for (ru, en, button) in [
                 ("ЛКМ", "LMB", 1u8),
-                ("СКМ", "MMB", 2),
-                ("ПКМ", "RMB", 3),
+                ("ПКМ", "RMB", 2),
+                ("СКМ", "MMB", 3),
                 ("Назад", "Back", 4),
                 ("Вперёд", "Forward", 5),
             ] {
@@ -1428,10 +1428,10 @@ fn mouse_button_name(lang: Lang, button: u32) -> &'static str {
     match (button, lang) {
         (1, Lang::Ru) => "ЛКМ",
         (1, Lang::En) => "LMB",
-        (2, Lang::Ru) => "СКМ",
-        (2, Lang::En) => "MMB",
-        (3, Lang::Ru) => "ПКМ",
-        (3, Lang::En) => "RMB",
+        (2, Lang::Ru) => "ПКМ",
+        (2, Lang::En) => "RMB",
+        (3, Lang::Ru) => "СКМ",
+        (3, Lang::En) => "MMB",
         (4, Lang::Ru) => "Назад",
         (4, Lang::En) => "Back",
         (5, Lang::Ru) => "Вперёд",
@@ -1472,8 +1472,8 @@ fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
 
     for (index, area, label, font_size) in [
         (1u32, left, tr(lang, "ЛКМ", "LMB"), 14.0),
-        (2u32, wheel, "2", 12.0),
-        (3u32, right, tr(lang, "ПКМ", "RMB"), 14.0),
+        (3u32, wheel, "3", 12.0),
+        (2u32, right, tr(lang, "ПКМ", "RMB"), 14.0),
     ] {
         let selected = action.button == index;
         let response = ui.interact(area, ui.id().with(("mouse_btn", index)), egui::Sense::click());
@@ -1987,8 +1987,8 @@ impl eframe::App for App {
                                         );
                                         ui.weak(tr(
                                             self.lang,
-                                            "Лимиты: 1 макрос, до 64 шагов.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
-                                            "Limits: 1 macro, up to 64 steps.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                                            "Лимиты: 1 макрос, до 64 шагов.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5 (1 ЛКМ, 2 ПКМ, 3 СКМ, 4 назад, 5 вперёд)\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                                            "Limits: 1 macro, up to 64 steps.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5 (1 LMB, 2 RMB, 3 MMB, 4 back, 5 forward)\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
                                         ));
                                     });
                                 });

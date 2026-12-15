@@ -77,7 +77,11 @@ static void cdc_irq(const struct device *dev, void *user_data)
  * driver work queue and silently drops data from other contexts. uart_poll_out()
  * is context independent.
  */
-static K_MUTEX_DEFINE(tx_lock);
+struct event_msg {
+	char line[128];
+};
+
+K_MSGQ_DEFINE(event_q, sizeof(struct event_msg), 8, 4);
 
 static void send_line(const char *line)
 {
@@ -87,14 +91,10 @@ static void send_line(const char *line)
 		return;
 	}
 
-	k_mutex_lock(&tx_lock, K_FOREVER);
-
 	for (p = line; *p != '\0'; p++) {
 		uart_poll_out(cdc, (unsigned char)*p);
 	}
 	uart_poll_out(cdc, (unsigned char)'\n');
-
-	k_mutex_unlock(&tx_lock);
 }
 
 static void send_info(void)
@@ -102,7 +102,7 @@ static void send_info(void)
 	char out[256];
 
 	snprintf(out, sizeof(out),
-		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.33\","
+		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.34\","
 		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
 		 "\"ready\":%d,\"ble\":%d,\"ble_err\":%d,\"conn\":%d,"
 		 "\"tx\":%d,\"adv_err\":%d,\"slot\":%u,"
@@ -383,6 +383,14 @@ static void proto_thread(void *a, void *b, void *c)
 	ARG_UNUSED(c);
 
 	while (true) {
+		struct event_msg ev;
+
+		/* Events are queued by BT/pedal threads; this thread is the
+		 * only one that writes to the CDC port. */
+		while (k_msgq_get(&event_q, &ev, K_NO_WAIT) == 0) {
+			send_line(ev.line);
+		}
+
 		if (ring_buf_get(&rx_ring, &ch, 1) != 1) {
 			k_msleep(10);
 			continue;
@@ -408,22 +416,22 @@ static void proto_thread(void *a, void *b, void *c)
 
 void proto_event_conn(int up, int reason)
 {
-	char out[96];
+	struct event_msg msg;
 
-	snprintf(out, sizeof(out),
+	snprintf(msg.line, sizeof(msg.line),
 		 "{\"ev\":\"conn\",\"up\":%d,\"reason\":%d}", up, reason);
-	send_line(out);
+	(void)k_msgq_put(&event_q, &msg, K_NO_WAIT);
 }
 
 void proto_event_pedal(bool is_pressed)
 {
-	char out[96];
+	struct event_msg msg;
 
-	snprintf(out, sizeof(out),
+	snprintf(msg.line, sizeof(msg.line),
 		 "{\"ev\":\"pedal\",\"state\":%d,\"t\":%u,\"slot\":%u}",
 		 is_pressed ? 1 : 0, (unsigned int)k_uptime_get_32(),
 		 g_cfg.active_slot);
-	send_line(out);
+	(void)k_msgq_put(&event_q, &msg, K_NO_WAIT);
 }
 
 int proto_init(void)

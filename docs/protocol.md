@@ -99,7 +99,7 @@ The configuration carries one macro with up to 64 steps. An action of type
 | Step | Fields | Meaning |
 |---|---|---|
 | `key` | `down`, `usage`, `mods` | press or release a HID keyboard usage with modifier bits |
-| `mouse` | `down`, `button` | press or release a mouse button (1..5) |
+| `mouse` | `down`, `button` | press or release a mouse button (1..5; 1 left, 2 right, 3 middle, 4 back, 5 forward) |
 | `move` | `dx`, `dy` | relative pointer movement, -127..127 |
 | `wheel` | `delta` | wheel step, -127..127 |
 | `delay` | `ms` | wait, 0..60000 ms |
@@ -155,7 +155,8 @@ keys are ignored. Missing keys keep their default values.
 Key usages and modifiers are HID codes, not names: the host application owns
 the human readable mapping. `usage` for `key` is a HID keyboard usage
 (`104` is F13), `mods` is the HID modifier bitmask, `consumer` uses the 16-bit
-consumer page usage, `mouse` takes a button number from 1 to 5.
+consumer page usage, `mouse` takes a button number from 1 to 5 in HID mouse
+order: 1 left, 2 right, 3 middle, 4 back, 5 forward.
 
 Action types: `none`, `key`, `consumer`, `mouse`. On release the action that
 was pressed is released first, then the `release` action is tapped, so a

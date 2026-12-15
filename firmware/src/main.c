@@ -4,6 +4,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/watchdog.h>
 #include <zephyr/kernel.h>
 
 #include "ble.h"
@@ -84,9 +85,55 @@ static void fail_loop(int err)
 	}
 }
 
+static const struct device *wdt_dev = DEVICE_DT_GET(DT_NODELABEL(wdt0));
+static int wdt_channel = -1;
+
+static void wdt_feed_thread(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+
+	while (true) {
+		if (wdt_channel >= 0) {
+			(void)wdt_feed(wdt_dev, wdt_channel);
+		}
+		k_msleep(2000);
+	}
+}
+
+K_THREAD_DEFINE(wdt_feed_id, 1024, wdt_feed_thread, NULL, NULL, NULL, 12, 0, 0);
+
+static void watchdog_start(void)
+{
+	struct wdt_timeout_cfg cfg = {
+		.window = { .min = 0U, .max = 10000U },
+		.callback = NULL,
+		.flags = WDT_FLAG_RESET_SOC,
+	};
+	int channel;
+
+	if (!device_is_ready(wdt_dev)) {
+		return;
+	}
+
+	channel = wdt_install_timeout(wdt_dev, &cfg);
+	if (channel < 0) {
+		return;
+	}
+
+	if (wdt_setup(wdt_dev, 0) < 0) {
+		return;
+	}
+
+	wdt_channel = channel;
+}
+
 int main(void)
 {
 	int err;
+
+	watchdog_start();
 
 	(void)leds_init();
 
