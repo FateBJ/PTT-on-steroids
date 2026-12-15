@@ -1951,7 +1951,7 @@ fn stroke_polygon(painter: &egui::Painter, poly: &[egui::Pos2], stroke: egui::St
     painter.add(egui::Shape::line(points, stroke));
 }
 
-fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<u32> {
+fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<u32> {
     let mut clicked = None;
     let avail = ui.available_width();
     let offset = ((avail - 300.0) / 2.0).max(0.0);
@@ -1961,7 +1961,6 @@ fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<
             ui.allocate_exact_size(egui::vec2(300.0, 360.0), egui::Sense::click());
         let painter = ui.painter_at(rect);
         let visuals = ui.visuals().clone();
-        let text_color = visuals.text_color();
         let weak = visuals.weak_text_color();
         let outline = weak;
         let bg = visuals.extreme_bg_color;
@@ -1970,7 +1969,6 @@ fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<
         let strip_fill = visuals.widgets.inactive.bg_fill;
         let hover_fill = visuals.widgets.active.bg_fill;
         let selected_fill = egui::Color32::from_rgb(70, 110, 170);
-        let white = egui::Color32::WHITE;
 
         let cx = 170.0;
         let cy = 195.0;
@@ -1984,17 +1982,21 @@ fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<
         let egg = |t: f32| -> egui::Pos2 {
             let s = t.sin();
             let c = t.cos();
-            let taper = 0.92 + 0.10 * c;
-            rect.min + egui::vec2(cx + rx * s * taper, cy - ry * c)
+            let k = if c >= 0.0 { 1.0 } else { 0.75 };
+            let sx = s.signum() * s.abs().powf(k);
+            let sy = c.signum() * c.abs().powf(k);
+            let taper = 0.98 + 0.16 * c;
+            rect.min + egui::vec2(cx + rx * sx * taper, cy - ry * sy)
         };
         let body: Vec<egui::Pos2> = (0..=96).map(|i| egg(i as f32 / 96.0 * tau)).collect();
 
-        let side_c = ((cy - seam_side) / ry).clamp(-1.0, 1.0);
+        let side_sc = ((cy - seam_side) / ry).clamp(-1.0, 1.0);
+        let side_c = side_sc.signum() * side_sc.abs().powf(1.0 / 1.0);
         let t_seam = side_c.acos();
         let t_seam_left = tau - t_seam;
 
-        let mut left_poly: Vec<egui::Pos2> = (0..=24)
-            .map(|i| egg(tau - (tau - t_seam_left) * (i as f32 / 24.0)))
+        let mut left_poly: Vec<egui::Pos2> = (0..=96)
+            .map(|i| egg(tau - (tau - t_seam_left) * (i as f32 / 96.0)))
             .collect();
         let outer_left = *left_poly.last().unwrap();
         for i in 1..=16 {
@@ -2003,8 +2005,8 @@ fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<
             let y = rect.min.y + seam_side + (seam_center - seam_side) * u * u;
             left_poly.push(egui::pos2(x, y));
         }
-        let mut right_poly: Vec<egui::Pos2> = (0..=24)
-            .map(|i| egg(t_seam * (i as f32 / 24.0)))
+        let mut right_poly: Vec<egui::Pos2> = (0..=96)
+            .map(|i| egg(t_seam * (i as f32 / 96.0)))
             .collect();
         let outer_right = *right_poly.last().unwrap();
         for i in 1..=16 {
@@ -2023,8 +2025,12 @@ fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<
         );
 
         let body_left_at = |y: f32| -> f32 {
-            let c = ((cy - y) / ry).clamp(-1.0, 1.0);
-            let half = rx * (1.0 - c * c).max(0.0).sqrt() * (0.92 + 0.10 * c);
+            let sc = ((cy - y) / ry).clamp(-1.0, 1.0);
+            let k = if sc >= 0.0 { 1.0 } else { 0.75 };
+            let c = sc.signum() * sc.abs().powf(1.0 / k);
+            let half = rx
+                * (1.0 - c * c).max(0.0).sqrt().powf(k)
+                * (0.98 + 0.16 * c);
             cx - half
         };
         let side_w = 15.0;
@@ -2178,54 +2184,6 @@ fn mouse_widget(lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option<
                 7.0,
                 egui::Stroke::new(1.0, outline),
                 egui::StrokeKind::Inside,
-            );
-        }
-
-        // Labels
-        let label_y = body_top + (seam_center - body_top) * 0.55;
-        painter.text(
-            rect.min + egui::vec2(cx - 44.0, label_y),
-            egui::Align2::CENTER_CENTER,
-            tr(lang, "1 ЛКМ", "1 LMB"),
-            egui::FontId::proportional(12.0),
-            if selected == Some(1) {
-                white
-            } else {
-                text_color
-            },
-        );
-        painter.text(
-            rect.min + egui::vec2(cx + 44.0, label_y),
-            egui::Align2::CENTER_CENTER,
-            tr(lang, "2 ПКМ", "2 RMB"),
-            egui::FontId::proportional(12.0),
-            if selected == Some(2) {
-                white
-            } else {
-                text_color
-            },
-        );
-        painter.text(
-            egui::pos2(strip.center().x, strip.bottom() + 16.0),
-            egui::Align2::CENTER_CENTER,
-            tr(lang, "3 СКМ", "3 MMB"),
-            egui::FontId::proportional(9.5),
-            weak,
-        );
-        for (button, area, label) in [
-            (5u32, side5, tr(lang, "5 вперёд", "5 forward")),
-            (4u32, side4, tr(lang, "4 назад", "4 back")),
-        ] {
-            painter.text(
-                egui::pos2(area.left() - 8.0, area.center().y),
-                egui::Align2::RIGHT_CENTER,
-                label,
-                egui::FontId::proportional(8.5),
-                if selected == Some(button) {
-                    text_color
-                } else {
-                    weak
-                },
             );
         }
 

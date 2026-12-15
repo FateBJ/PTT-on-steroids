@@ -56,8 +56,8 @@ slot is empty. ![Mouse action](../docs/images/mouse-action.png)
 The mouse diagram follows a classic corded mouse top view: a tapered body with
 an inner palm contour, large main buttons following the body, a ribbed scroll
 wheel in a centre housing, and two side buttons (5 forward above 4 back), with
-the cord and plug at the top. All buttons are clickable and highlighted.
-References: [mouse top-view diagram (SVG)](https://raw.githubusercontent.com/MattCheramie/GopherTrunk/e2292120c5d073cd0dc1552e41d8a1f9757641b3/docs/reference/mouse.md),
+the cord and plug at the top. The buttons have no text labels; the selected
+and hovered button is highlighted. References: [mouse top-view diagram (SVG)](https://raw.githubusercontent.com/MattCheramie/GopherTrunk/e2292120c5d073cd0dc1552e41d8a1f9757641b3/docs/reference/mouse.md),
 [corded mouse top view](https://toppng.com/free-image/computer-mouse-cord-top-PNG-free-PNG-Images_70453).
 
 The Help, Service and Macro windows are independent native windows (they can
