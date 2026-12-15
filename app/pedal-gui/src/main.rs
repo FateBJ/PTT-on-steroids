@@ -303,6 +303,258 @@ fn check_macros(text: &str, lang: Lang) -> MacroCheck {
     out
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MacroOp {
+    Key,
+    Mouse,
+    Move,
+    Wheel,
+    Delay,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MacroStep {
+    op: MacroOp,
+    down: bool,
+    usage: u8,
+    mods: u8,
+    button: u8,
+    dx: i8,
+    dy: i8,
+    delta: i8,
+    ms: u16,
+}
+
+impl MacroStep {
+    fn key(down: bool, usage: u8, mods: u8) -> Self {
+        Self { op: MacroOp::Key, down, usage, mods, button: 1, dx: 0, dy: 0, delta: 0, ms: 0 }
+    }
+    fn mouse(down: bool, button: u8) -> Self {
+        Self { op: MacroOp::Mouse, down, usage: 0, mods: 0, button, dx: 0, dy: 0, delta: 0, ms: 0 }
+    }
+    fn move_by(dx: i8, dy: i8) -> Self {
+        Self { op: MacroOp::Move, down: false, usage: 0, mods: 0, button: 1, dx, dy, delta: 0, ms: 0 }
+    }
+    fn wheel(delta: i8) -> Self {
+        Self { op: MacroOp::Wheel, down: false, usage: 0, mods: 0, button: 1, dx: 0, dy: 0, delta, ms: 0 }
+    }
+    fn delay(ms: u16) -> Self {
+        Self { op: MacroOp::Delay, down: false, usage: 0, mods: 0, button: 1, dx: 0, dy: 0, delta: 0, ms }
+    }
+
+    fn from_json(value: &Value) -> Option<Self> {
+        let op = match value.get("op")?.as_str()? {
+            "key" => MacroOp::Key,
+            "mouse" => MacroOp::Mouse,
+            "move" => MacroOp::Move,
+            "wheel" => MacroOp::Wheel,
+            "delay" => MacroOp::Delay,
+            _ => return None,
+        };
+        let int = |key: &str| value.get(key).and_then(Value::as_i64);
+        let down = value
+            .get("down")
+            .map(|v| v.as_bool().unwrap_or_else(|| v.as_i64().unwrap_or(0) != 0))
+            .unwrap_or(false);
+
+        Some(Self {
+            op,
+            down,
+            usage: int("usage").unwrap_or(0).clamp(0, 255) as u8,
+            mods: int("mods").unwrap_or(0).clamp(0, 255) as u8,
+            button: int("button").unwrap_or(1).clamp(1, 5) as u8,
+            dx: int("dx").unwrap_or(0).clamp(-127, 127) as i8,
+            dy: int("dy").unwrap_or(0).clamp(-127, 127) as i8,
+            delta: int("delta").unwrap_or(0).clamp(-127, 127) as i8,
+            ms: int("ms").unwrap_or(0).clamp(0, 60000) as u16,
+        })
+    }
+
+    fn to_json(self) -> Value {
+        match self.op {
+            MacroOp::Key => json!({
+                "op": "key",
+                "down": if self.down { 1 } else { 0 },
+                "usage": self.usage,
+                "mods": self.mods,
+            }),
+            MacroOp::Mouse => json!({
+                "op": "mouse",
+                "down": if self.down { 1 } else { 0 },
+                "button": self.button,
+            }),
+            MacroOp::Move => json!({"op": "move", "dx": self.dx, "dy": self.dy}),
+            MacroOp::Wheel => json!({"op": "wheel", "delta": self.delta}),
+            MacroOp::Delay => json!({"op": "delay", "ms": self.ms}),
+        }
+    }
+
+    fn label(&self, lang: Lang) -> String {
+        match self.op {
+            MacroOp::Key => {
+                let key = key_name(self.usage as u32);
+                let mods = mods_label(self.mods);
+                let suffix = if self.down {
+                    tr(lang, "нажать", "press")
+                } else {
+                    tr(lang, "отпустить", "release")
+                };
+                if mods.is_empty() {
+                    format!("{} [{suffix}]", key)
+                } else {
+                    format!("{mods}+{key} [{suffix}]")
+                }
+            }
+            MacroOp::Mouse => {
+                let button = match self.button {
+                    1 => tr(lang, "ЛКМ", "LMB"),
+                    2 => tr(lang, "СКМ", "MMB"),
+                    3 => tr(lang, "ПКМ", "RMB"),
+                    4 => tr(lang, "Назад", "Back"),
+                    _ => tr(lang, "Вперёд", "Forward"),
+                };
+                format!(
+                    "{} {} [{}]",
+                    tr(lang, "Мышь", "Mouse"),
+                    button,
+                    if self.down {
+                        tr(lang, "нажать", "press")
+                    } else {
+                        tr(lang, "отпустить", "release")
+                    }
+                )
+            }
+            MacroOp::Move => format!(
+                "{} dx={} dy={}",
+                tr(lang, "Движение", "Move"),
+                self.dx,
+                self.dy
+            ),
+            MacroOp::Wheel => format!("{} {}", tr(lang, "Колесо", "Wheel"), self.delta),
+            MacroOp::Delay => format!("{} {} {}", tr(lang, "Пауза", "Delay"), self.ms, tr(lang, "мс", "ms")),
+        }
+    }
+}
+
+fn mods_label(mods: u8) -> String {
+    let mut parts = Vec::new();
+    if mods & 0x01 != 0 { parts.push("Ctrl"); }
+    if mods & 0x02 != 0 { parts.push("Shift"); }
+    if mods & 0x04 != 0 { parts.push("Alt"); }
+    if mods & 0x08 != 0 { parts.push("Win"); }
+    if mods & 0x10 != 0 { parts.push("RCtrl"); }
+    if mods & 0x20 != 0 { parts.push("RShift"); }
+    if mods & 0x40 != 0 { parts.push("RAlt"); }
+    if mods & 0x80 != 0 { parts.push("RWin"); }
+    parts.join("+")
+}
+
+fn parse_macro_steps(text: &str) -> std::result::Result<Vec<MacroStep>, String> {
+    let value: Value = serde_json::from_str(text).map_err(|err| err.to_string())?;
+    let Some(array) = value.as_array() else {
+        return Err("macros must be an array".into());
+    };
+    let Some(first) = array.first() else {
+        return Ok(Vec::new());
+    };
+    let Some(steps) = first.get("steps").and_then(Value::as_array) else {
+        return Err("steps must be an array".into());
+    };
+    let mut out = Vec::new();
+    for (index, step) in steps.iter().enumerate() {
+        out.push(MacroStep::from_json(step).ok_or_else(|| format!("step {}", index + 1))?);
+    }
+    Ok(out)
+}
+
+fn macro_steps_json(steps: &[MacroStep]) -> String {
+    let value = json!([{"steps": steps.iter().map(|step| step.to_json()).collect::<Vec<_>>()}]);
+    serde_json::to_string_pretty(&value).unwrap_or_else(|_| "[]".into())
+}
+
+const KEY_ROWS: &[&[(&str, u32)]] = &[
+    &[("Esc", 41), ("F1", 58), ("F2", 59), ("F3", 60), ("F4", 61), ("F5", 62), ("F6", 63), ("F7", 64), ("F8", 65), ("F9", 66), ("F10", 67), ("F11", 68), ("F12", 69)],
+    &[("`", 53), ("1", 30), ("2", 31), ("3", 32), ("4", 33), ("5", 34), ("6", 35), ("7", 36), ("8", 37), ("9", 38), ("0", 39), ("-", 45), ("=", 46), ("Bksp", 42)],
+    &[("Tab", 43), ("Q", 20), ("W", 26), ("E", 8), ("R", 21), ("T", 23), ("Y", 28), ("U", 24), ("I", 12), ("O", 18), ("P", 19), ("[", 47), ("]", 48), ("\\", 49)],
+    &[("Caps", 57), ("A", 4), ("S", 22), ("D", 7), ("F", 9), ("G", 10), ("H", 11), ("J", 13), ("K", 14), ("L", 15), (";", 51), ("'", 52), ("Enter", 40)],
+    &[("Shift", 0), ("Z", 29), ("X", 27), ("C", 6), ("V", 25), ("B", 5), ("N", 17), ("M", 16), (",", 54), (".", 55), ("/", 56), ("Shift", 0), ("Up", 82)],
+    &[("Ctrl", 0), ("Win", 0), ("Alt", 0), ("Space", 44), ("Alt", 0), ("Win", 0), ("Ctrl", 0), ("Left", 80), ("Down", 81), ("Right", 79)],
+    &[("F13", 104), ("F14", 105), ("F15", 106), ("F16", 107), ("F17", 108), ("F18", 109), ("F19", 110), ("F20", 111), ("F21", 112), ("F22", 113), ("F23", 114), ("F24", 115)],
+    &[("PrtSc", 70), ("ScrLk", 71), ("Pause", 72), ("Ins", 73), ("Home", 74), ("PgUp", 75), ("Del", 76), ("End", 77), ("PgDn", 78), ("Menu", 101)],
+];
+
+fn layout_mod_bit(label: &str) -> Option<u8> {
+    match label {
+        "Ctrl" => Some(0x01),
+        "Shift" => Some(0x02),
+        "Alt" => Some(0x04),
+        "Win" => Some(0x08),
+        _ => None,
+    }
+}
+
+fn key_button_width(label: &str) -> f32 {
+    match label {
+        "Space" => 100.0,
+        "Shift" => 52.0,
+        "Ctrl" => 42.0,
+        "Alt" => 38.0,
+        "Win" => 40.0,
+        "Caps" => 46.0,
+        "Tab" => 40.0,
+        "Enter" => 46.0,
+        "Bksp" => 44.0,
+        "PrtSc" | "ScrLk" | "Pause" | "Menu" => 44.0,
+        "Home" | "PgUp" | "PgDn" | "Ins" | "Del" | "End" => 42.0,
+        _ => 32.0,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MacroMode {
+    Tap,
+    Press,
+    Release,
+}
+
+fn macro_add(steps: &mut Vec<MacroStep>, step: MacroStep) -> bool {
+    if steps.len() >= MAX_STEPS {
+        return false;
+    }
+    steps.push(step);
+    true
+}
+
+fn macro_add_key(steps: &mut Vec<MacroStep>, usage: u8, mods: u8, mode: MacroMode) -> bool {
+    match mode {
+        MacroMode::Tap => {
+            if steps.len() + 2 > MAX_STEPS {
+                return false;
+            }
+            steps.push(MacroStep::key(true, usage, mods));
+            steps.push(MacroStep::key(false, usage, 0));
+            true
+        }
+        MacroMode::Press => macro_add(steps, MacroStep::key(true, usage, mods)),
+        MacroMode::Release => macro_add(steps, MacroStep::key(false, usage, 0)),
+    }
+}
+
+fn macro_add_mouse(steps: &mut Vec<MacroStep>, button: u8, mode: MacroMode) -> bool {
+    match mode {
+        MacroMode::Tap => {
+            if steps.len() + 2 > MAX_STEPS {
+                return false;
+            }
+            steps.push(MacroStep::mouse(true, button));
+            steps.push(MacroStep::mouse(false, button));
+            true
+        }
+        MacroMode::Press => macro_add(steps, MacroStep::mouse(true, button)),
+        MacroMode::Release => macro_add(steps, MacroStep::mouse(false, button)),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ActionRequest {
     Capture,
@@ -479,6 +731,9 @@ struct App {
     pending_apply: bool,
     saved_form: String,
     help_open: bool,
+    macro_mode: MacroMode,
+    macro_mods: u32,
+    macro_pause_ms: u32,
 }
 
 impl App {
@@ -507,6 +762,9 @@ impl App {
             pending_apply: false,
             saved_form: String::new(),
             help_open: std::env::var("PTT_GUI_HELP").is_ok(),
+            macro_mode: MacroMode::Tap,
+            macro_mods: 0,
+            macro_pause_ms: 100,
         };
 
         if auto_port.is_some() {
@@ -666,6 +924,186 @@ impl App {
         match pedal.test() {
             Ok(reply) => self.log(format!("test: {reply}")),
             Err(err) => self.fail("test", err),
+        }
+    }
+
+    fn macro_visual_ui(&mut self, ui: &mut egui::Ui) {
+        let mut steps = match parse_macro_steps(&self.macros_text) {
+            Ok(steps) => steps,
+            Err(err) => {
+                ui.colored_label(
+                    egui::Color32::from_rgb(220, 90, 90),
+                    format!("JSON: {err}"),
+                );
+                return;
+            }
+        };
+        let mut changed = false;
+
+        ui.weak(tr(
+            self.lang,
+            "Лимит: 1 макрос, до 64 шагов. Кликните по клавише или кнопке мыши; паузы, колесо и движение — кнопками ниже.",
+            "Limit: 1 macro, up to 64 steps. Click keys or mouse buttons; delays, wheel and movement are the buttons below.",
+        ));
+
+        ui.horizontal(|ui| {
+            ui.label(tr(self.lang, "Режим", "Mode"));
+            ui.selectable_value(
+                &mut self.macro_mode,
+                MacroMode::Tap,
+                tr(self.lang, "Нажать+отпустить", "Tap"),
+            );
+            ui.selectable_value(
+                &mut self.macro_mode,
+                MacroMode::Press,
+                tr(self.lang, "Нажать", "Press"),
+            );
+            ui.selectable_value(
+                &mut self.macro_mode,
+                MacroMode::Release,
+                tr(self.lang, "Отпустить", "Release"),
+            );
+            ui.separator();
+            ui.label(tr(self.lang, "Шагов:", "Steps:"));
+            ui.label(format!("{}/{}", steps.len(), MAX_STEPS));
+        });
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(self.lang, "Модификаторы:", "Modifiers:"));
+            for (label, bit) in [("Ctrl", 0x01u32), ("Shift", 0x02), ("Alt", 0x04), ("Win", 0x08)] {
+                let mut on = self.macro_mods & bit != 0;
+                if ui.toggle_value(&mut on, label).changed() {
+                    if on {
+                        self.macro_mods |= bit;
+                    } else {
+                        self.macro_mods &= !bit;
+                    }
+                }
+            }
+            ui.weak(tr(self.lang, "(к нажатию/тапу)", "(for press/tap)"));
+        });
+
+        for row in KEY_ROWS {
+            ui.horizontal(|ui| {
+                for (label, usage) in *row {
+                    let is_mod = *usage == 0;
+                    let mut button = egui::Button::new(*label)
+                        .min_size(egui::vec2(key_button_width(label), 24.0));
+                    if is_mod
+                        && layout_mod_bit(label)
+                            .map_or(false, |bit| self.macro_mods & bit as u32 != 0)
+                    {
+                        button = button.fill(egui::Color32::from_rgb(60, 90, 140));
+                    }
+                    if ui.add(button).clicked() {
+                        if is_mod {
+                            self.macro_mods ^= layout_mod_bit(label).unwrap_or(0) as u32;
+                        } else if macro_add_key(
+                            &mut steps,
+                            *usage as u8,
+                            self.macro_mods as u8,
+                            self.macro_mode,
+                        ) {
+                            changed = true;
+                        }
+                    }
+                }
+            });
+        }
+
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(self.lang, "Мышь:", "Mouse:"));
+            for (ru, en, button) in [
+                ("ЛКМ", "LMB", 1u8),
+                ("СКМ", "MMB", 2),
+                ("ПКМ", "RMB", 3),
+                ("Назад", "Back", 4),
+                ("Вперёд", "Forward", 5),
+            ] {
+                if ui.button(tr(self.lang, ru, en)).clicked()
+                    && macro_add_mouse(&mut steps, button, self.macro_mode)
+                {
+                    changed = true;
+                }
+            }
+            if ui.button(tr(self.lang, "Колесо +1", "Wheel +1")).clicked()
+                && macro_add(&mut steps, MacroStep::wheel(1))
+            {
+                changed = true;
+            }
+            if ui.button(tr(self.lang, "Колесо -1", "Wheel -1")).clicked()
+                && macro_add(&mut steps, MacroStep::wheel(-1))
+            {
+                changed = true;
+            }
+            if ui.button(tr(self.lang, "Влево", "Left")).clicked()
+                && macro_add(&mut steps, MacroStep::move_by(-10, 0))
+            {
+                changed = true;
+            }
+            if ui.button(tr(self.lang, "Вправо", "Right")).clicked()
+                && macro_add(&mut steps, MacroStep::move_by(10, 0))
+            {
+                changed = true;
+            }
+            if ui.button(tr(self.lang, "Вверх", "Up")).clicked()
+                && macro_add(&mut steps, MacroStep::move_by(0, -10))
+            {
+                changed = true;
+            }
+            if ui.button(tr(self.lang, "Вниз", "Down")).clicked()
+                && macro_add(&mut steps, MacroStep::move_by(0, 10))
+            {
+                changed = true;
+            }
+        });
+
+        ui.horizontal(|ui| {
+            ui.label(tr(self.lang, "Пауза, мс", "Delay, ms"));
+            ui.add(egui::DragValue::new(&mut self.macro_pause_ms).range(1..=60000));
+            if ui.button(tr(self.lang, "Добавить паузу", "Add delay")).clicked()
+                && macro_add(&mut steps, MacroStep::delay(self.macro_pause_ms as u16))
+            {
+                changed = true;
+            }
+        });
+
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(tr(self.lang, "Шаги макроса", "Macro steps"));
+            if ui.button(tr(self.lang, "Очистить", "Clear")).clicked() {
+                steps.clear();
+                changed = true;
+            }
+        });
+
+        let mut remove: Option<usize> = None;
+        egui::ScrollArea::vertical()
+            .max_height(160.0)
+            .id_salt("macro_steps")
+            .show(ui, |ui| {
+                for (index, step) in steps.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{}.", index + 1));
+                        ui.label(step.label(self.lang));
+                        if ui.small_button("x").clicked() {
+                            remove = Some(index);
+                        }
+                    });
+                }
+            });
+        if let Some(index) = remove {
+            steps.remove(index);
+            changed = true;
+        }
+
+        if changed {
+            if steps.len() > MAX_STEPS {
+                steps.truncate(MAX_STEPS);
+            }
+            self.macros_text = macro_steps_json(&steps);
+            self.pending_apply = true;
         }
     }
 
@@ -1232,13 +1670,13 @@ impl eframe::App for App {
                 let macros_header = match &macros_check.json_error {
                     Some(_) => tr(
                         self.lang,
-                        "Макросы (JSON) — ошибка JSON",
-                        "Macros (JSON) — JSON error",
+                        "Макросы — ошибка JSON",
+                        "Macros — JSON error",
                     )
                     .to_string(),
                     None => format!(
                         "{} ({}/{})",
-                        tr(self.lang, "Макросы (JSON)", "Macros (JSON)"),
+                        tr(self.lang, "Макросы", "Macros"),
                         macros_check.macros,
                         MAX_MACROS
                     ),
@@ -1251,70 +1689,47 @@ impl eframe::App for App {
                         }
                         ui.weak(tr(
                             self.lang,
-                            "описание синтаксиса откроется в отдельном окне",
-                            "the syntax reference opens in a separate window",
+                            "визуальный редактор; JSON — в разделе ниже",
+                            "visual editor; JSON is in the section below",
                         ));
                     });
-                    let response = ui.add(
-                        egui::TextEdit::multiline(&mut self.macros_text)
-                            .code_editor()
-                            .desired_rows(6)
-                            .desired_width(f32::INFINITY),
-                    );
-                    if response.lost_focus() && response.changed() {
-                        self.pending_apply = true;
-                    }
 
-                    ui.weak(tr(
+                    self.macro_visual_ui(ui);
+
+                    egui::CollapsingHeader::new(tr(
                         self.lang,
-                        "Лимиты: 1 макрос, до 64 шагов.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
-                        "Limits: 1 macro, up to 64 steps.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
-                    ));
-
-                    if let Some(err) = &macros_check.json_error {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(220, 90, 90),
-                            format!("JSON: {err}"),
+                        "JSON (дополнительно)",
+                        "JSON (advanced)",
+                    ))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        let response = ui.add(
+                            egui::TextEdit::multiline(&mut self.macros_text)
+                                .code_editor()
+                                .desired_rows(6)
+                                .desired_width(f32::INFINITY),
                         );
-                    } else {
-                        let count_color = if macros_check.macros > MAX_MACROS {
-                            egui::Color32::from_rgb(220, 90, 90)
-                        } else {
-                            egui::Color32::GRAY
-                        };
-                        ui.colored_label(
-                            count_color,
-                            format!(
-                                "{}: {}/{}",
-                                tr(self.lang, "Макросов", "Macros"),
-                                macros_check.macros,
-                                MAX_MACROS
-                            ),
-                        );
-
-                        for (i, count) in macros_check.steps.iter().enumerate() {
-                            let color = if *count > MAX_STEPS {
-                                egui::Color32::from_rgb(220, 90, 90)
-                            } else {
-                                egui::Color32::GRAY
-                            };
-                            ui.colored_label(
-                                color,
-                                format!(
-                                    "{} {}: {}/{} {}",
-                                    tr(self.lang, "Макрос", "Macro"),
-                                    i + 1,
-                                    count,
-                                    MAX_STEPS,
-                                    tr(self.lang, "шагов", "steps")
-                                ),
-                            );
+                        if response.lost_focus() && response.changed() {
+                            self.pending_apply = true;
                         }
-                    }
 
-                    for problem in &macros_check.problems {
-                        ui.colored_label(egui::Color32::from_rgb(220, 90, 90), problem);
-                    }
+                        ui.weak(tr(
+                            self.lang,
+                            "Лимиты: 1 макрос, до 64 шагов.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                            "Limits: 1 macro, up to 64 steps.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                        ));
+
+                        if let Some(err) = &macros_check.json_error {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(220, 90, 90),
+                                format!("JSON: {err}"),
+                            );
+                        } else {
+                            for problem in &macros_check.problems {
+                                ui.colored_label(egui::Color32::from_rgb(220, 90, 90), problem);
+                            }
+                        }
+                    });
                 });
 
                 let macro_refs = [
@@ -1384,6 +1799,12 @@ impl eframe::App for App {
                 .collapsible(false)
                 .show(ctx, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.weak(tr(
+                            self.lang,
+                            "Проще всего собирать макрос кликами в визуальном редакторе: клавиатура, кнопки мыши, паузы, движение и колесо; список шагов можно очистить или удалить шаг по одному. JSON ниже — для точной ручной настройки.",
+                            "The easiest way is to click keys in the visual editor: keyboard, mouse buttons, delays, movement and wheel; the step list can be cleared or edited step by step. The JSON below is for manual fine-tuning.",
+                        ));
+                        ui.add_space(6.0);
                         ui.label(tr(
                             self.lang,
                             "Макрос — это JSON-массив из одного объекта:\n[{\"steps\": [ ... ]}]\nДо 64 шагов; шаг — объект с полем \"op\":",
@@ -1408,8 +1829,8 @@ impl eframe::App for App {
                         ));
                         ui.label(tr(
                             self.lang,
-                            "Чтобы педаль запускала макрос, выбери в «Нажатие педали» тип «Макрос» → «Макрос 1». Макрос хранится в памяти педали и работает без GUI.",
-                            "To make the pedal run it, set the press action type to Macro → Macro 1. The macro is stored in the pedal and works without the GUI.",
+                            "Чтобы педаль запускала макрос, выбери в «Нажатие педали» тип «Макрос» и «Макрос 1». Макрос хранится в памяти педали и работает без GUI.",
+                            "To make the pedal run it, set the press action type to Macro and Macro 1. The macro is stored in the pedal and works without the GUI.",
                         ));
                         ui.add_space(6.0);
                         ui.label(tr(self.lang, "Пример / Example:", "Example:"));
@@ -1568,8 +1989,8 @@ fn setup_fonts(ctx: &egui::Context) {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([760.0, 600.0])
-            .with_min_inner_size([560.0, 340.0]),
+            .with_inner_size([760.0, 760.0])
+            .with_min_inner_size([600.0, 520.0]),
         ..Default::default()
     };
 
@@ -1621,6 +2042,22 @@ mod tests {
         assert_eq!(back.kind, ActionKind::Key);
         assert_eq!(back.usage, 104);
         assert_eq!(back.mods, 2);
+    }
+
+    #[test]
+    fn macro_steps_roundtrip() {
+        let steps = vec![
+            MacroStep::key(true, 4, 0x01),
+            MacroStep::delay(120),
+            MacroStep::key(false, 4, 0),
+            MacroStep::mouse(true, 1),
+            MacroStep::mouse(false, 1),
+            MacroStep::wheel(1),
+            MacroStep::move_by(-10, 5),
+        ];
+
+        let back = parse_macro_steps(&macro_steps_json(&steps)).unwrap();
+        assert_eq!(steps, back);
     }
 
     #[test]

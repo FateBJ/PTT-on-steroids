@@ -53,9 +53,10 @@ tools/      Release and flashing helpers
 - Three host slots with a physical switch button and LED indication — done
 - Command line configurator (`pedalctl`) — done
 - GUI configurator (RU/EN, dark/light) — done
-- One macro with up to 64 steps (keys, mouse buttons, moves, wheel, delays);
-  the GUI has a live limit checker and a Help window with the syntax; the
-  pedal stores its configuration in flash and works without the configurator
+- One macro with up to 64 steps (keys, mouse buttons, moves, wheel, delays),
+  edited in the GUI with a clickable keyboard and mouse, an action panel and
+  a step list, plus a live limit checker and a Help window with the syntax;
+  the pedal stores its configuration in flash and works without the configurator
 - Windows and Linux builds in CI — done
 
 ## Building
