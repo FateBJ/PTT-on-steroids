@@ -742,6 +742,9 @@ struct App {
     macro_pause_ms: u32,
     last_edit: Option<std::time::Instant>,
     main_tab: MainTab,
+    macro_edit: bool,
+    macro_backup: String,
+    macro_assign_press: bool,
 }
 
 impl App {
@@ -779,6 +782,9 @@ impl App {
             } else {
                 MainTab::Action
             },
+            macro_edit: false,
+            macro_backup: String::new(),
+            macro_assign_press: true,
         };
 
         if auto_port.is_some() {
@@ -877,6 +883,8 @@ impl App {
                     self.cfg.base.get("macros").unwrap_or(&json!([])),
                 )
                 .unwrap_or_else(|_| "[]".to_string());
+                self.macro_edit = false;
+                self.macro_backup = self.macros_text.clone();
                 self.saved_form = self.form_snapshot();
                 self.log("configuration read");
             }
@@ -1117,8 +1125,40 @@ impl App {
                 steps.truncate(MAX_STEPS);
             }
             self.macros_text = macro_steps_json(&steps);
-            self.schedule_apply();
         }
+    }
+
+    fn start_macro_edit(&mut self) {
+        self.macro_backup = self.macros_text.clone();
+        self.macro_edit = true;
+    }
+
+    fn cancel_macro_edit(&mut self) {
+        self.macros_text = self.macro_backup.clone();
+        self.macro_edit = false;
+    }
+
+    fn finish_macro_edit(&mut self) {
+        let check = check_macros(&self.macros_text, self.lang);
+
+        if check.json_error.is_some() || !check.problems.is_empty() {
+            self.status = "macros: invalid".into();
+            return;
+        }
+
+        if self.macro_assign_press && check.macros >= 1 {
+            let value = json!({"type": "macro", "id": 0});
+
+            if let Some(base) = self.cfg.base.as_object_mut() {
+                base.insert("press".to_string(), value.clone());
+            }
+            self.cfg.press = ActionForm::from_json(&value);
+        }
+
+        self.macro_edit = false;
+        self.macro_backup = self.macros_text.clone();
+        self.pending_apply = false;
+        self.apply_cfg();
     }
 
     fn form_snapshot(&self) -> String {
@@ -1735,107 +1775,107 @@ impl eframe::App for App {
                         });
                         }
                         MainTab::Macro => {
+                            let macros_check = check_macros(&self.macros_text, self.lang);
+                            let macros_valid = macros_check.json_error.is_none()
+                                && macros_check.problems.is_empty();
+
                             ui.add_enabled_ui(self.pedal.is_some(), |ui| {
-                ui.add_space(6.0);
-                let macros_check = check_macros(&self.macros_text, self.lang);
-                let macros_header = match &macros_check.json_error {
-                    Some(_) => tr(
-                        self.lang,
-                        "Макросы — ошибка JSON",
-                        "Macros — JSON error",
-                    )
-                    .to_string(),
-                    None => format!(
-                        "{} ({}/{})",
-                        tr(self.lang, "Макросы", "Macros"),
-                        macros_check.macros,
-                        MAX_MACROS
-                    ),
-                };
+                                ui.horizontal(|ui| {
+                                    if ui.button(tr(self.lang, "Помощь", "Help")).clicked() {
+                                        self.help_open = true;
+                                    }
 
-                egui::CollapsingHeader::new(macros_header).default_open(true).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if ui.button(tr(self.lang, "Помощь", "Help")).clicked() {
-                            self.help_open = true;
-                        }
-                        ui.weak(tr(
-                            self.lang,
-                            "визуальный редактор; JSON — в разделе ниже",
-                            "visual editor; JSON is in the section below",
-                        ));
-                    });
+                                    if !self.macro_edit {
+                                        if ui
+                                            .button(tr(
+                                                self.lang,
+                                                "Начать редактирование",
+                                                "Start editing",
+                                            ))
+                                            .clicked()
+                                        {
+                                            self.start_macro_edit();
+                                        }
+                                        ui.weak(tr(
+                                            self.lang,
+                                            "макрос из памяти педали; изменения не отправляются",
+                                            "macro loaded from the pedal; changes are not sent",
+                                        ));
+                                    } else {
+                                        if ui
+                                            .add_enabled(
+                                                macros_valid,
+                                                egui::Button::new(tr(
+                                                    self.lang,
+                                                    "Закончить и сохранить",
+                                                    "Finish and save",
+                                                )),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.finish_macro_edit();
+                                        }
+                                        if ui.button(tr(self.lang, "Отмена", "Cancel")).clicked() {
+                                            self.cancel_macro_edit();
+                                        }
+                                        ui.checkbox(
+                                            &mut self.macro_assign_press,
+                                            tr(
+                                                self.lang,
+                                                "нажатие педали запускает макрос",
+                                                "pedal press runs the macro",
+                                            ),
+                                        );
+                                    }
+                                });
 
-                    self.macro_visual_ui(ui);
+                                ui.separator();
 
-                    egui::CollapsingHeader::new(tr(
-                        self.lang,
-                        "JSON (дополнительно)",
-                        "JSON (advanced)",
-                    ))
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        let response = ui.add(
-                            egui::TextEdit::multiline(&mut self.macros_text)
-                                .code_editor()
-                                .desired_rows(6)
-                                .desired_width(f32::INFINITY),
-                        );
-                        if response.lost_focus() && response.changed() {
-                            self.schedule_apply();
-                        }
+                                ui.add_enabled_ui(self.macro_edit, |ui| {
+                                    self.macro_visual_ui(ui);
 
-                        ui.weak(tr(
-                            self.lang,
-                            "Лимиты: 1 макрос, до 64 шагов.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
-                            "Limits: 1 macro, up to 64 steps.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
-                        ));
+                                    egui::CollapsingHeader::new(tr(
+                                        self.lang,
+                                        "JSON (дополнительно)",
+                                        "JSON (advanced)",
+                                    ))
+                                    .default_open(false)
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::TextEdit::multiline(&mut self.macros_text)
+                                                .code_editor()
+                                                .desired_rows(6)
+                                                .desired_width(f32::INFINITY),
+                                        );
+                                        ui.weak(tr(
+                                            self.lang,
+                                            "Лимиты: 1 макрос, до 64 шагов.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                                            "Limits: 1 macro, up to 64 steps.\nkey: down, usage 0..255, mods 0..255\nmouse: down, button 1..5\nmove: dx/dy -127..127\nwheel: delta -127..127\ndelay: ms 0..60000",
+                                        ));
+                                    });
+                                });
 
-                        if let Some(err) = &macros_check.json_error {
-                            ui.colored_label(
-                                egui::Color32::from_rgb(220, 90, 90),
-                                format!("JSON: {err}"),
-                            );
-                        } else {
-                            for problem in &macros_check.problems {
-                                ui.colored_label(egui::Color32::from_rgb(220, 90, 90), problem);
-                            }
-                        }
-                    });
-                });
+                                if let Some(err) = &macros_check.json_error {
+                                    ui.colored_label(
+                                        egui::Color32::from_rgb(220, 90, 90),
+                                        format!("JSON: {err}"),
+                                    );
+                                } else {
+                                    for problem in &macros_check.problems {
+                                        ui.colored_label(
+                                            egui::Color32::from_rgb(220, 90, 90),
+                                            problem,
+                                        );
+                                    }
+                                }
 
-                let macro_refs = [
-                    (tr(self.lang, "Нажатие", "Press"), self.cfg.press),
-                    (tr(self.lang, "Отпускание", "Release"), self.cfg.release),
-                ];
-                let mut refs_ok = true;
-                for (label, action) in macro_refs {
-                    if action.kind == ActionKind::Macro
-                        && macros_check.json_error.is_none()
-                        && action.macro_id as usize >= macros_check.macros
-                    {
-                        refs_ok = false;
-                        ui.colored_label(
-                            egui::Color32::from_rgb(220, 90, 90),
-                            format!(
-                                "{}: {} {} {} ({} {})",
-                                label,
-                                tr(self.lang, "ссылается на макрос", "refers to macro"),
-                                action.macro_id + 1,
-                                tr(self.lang, "но задано макросов", "but defines only"),
-                                macros_check.macros,
-                                tr(self.lang, "шт.", "macros")
-                            ),
-                        );
-                    }
-                }
-
-                let _ = refs_ok;
-
-                                ui.weak(tr(
-                                    self.lang,
-                                    "Изменения сохраняются в педаль автоматически",
-                                    "Changes are saved to the pedal automatically",
-                                ));
+                                if !self.macro_edit {
+                                    ui.weak(tr(
+                                        self.lang,
+                                        "Нажмите «Начать редактирование», чтобы менять шаги; «Закончить и сохранить» отправит макрос в педаль.",
+                                        "Press Start editing to change steps; Finish and save sends the macro to the pedal.",
+                                    ));
+                                }
                             });
                         }
                     }
@@ -1884,8 +1924,8 @@ impl eframe::App for App {
                         ));
                         ui.label(tr(
                             self.lang,
-                            "Чтобы педаль запускала макрос, выбери в «Нажатие педали» тип «Макрос» и «Макрос 1». Макрос хранится в памяти педали и работает без GUI.",
-                            "To make the pedal run it, set the press action type to Macro and Macro 1. The macro is stored in the pedal and works without the GUI.",
+                            "Нажми «Начать редактирование», измени шаги и затем «Закончить и сохранить» — макрос уйдёт в память педали. Галочка «нажатие педали запускает макрос» назначит его на нажатие педали.",
+                            "Press Start editing, change the steps and then Finish and save — the macro is written to the pedal. The checkbox 'pedal press runs the macro' assigns it to the pedal press.",
                         ));
                         ui.add_space(6.0);
                         ui.label(tr(self.lang, "Пример / Example:", "Example:"));
