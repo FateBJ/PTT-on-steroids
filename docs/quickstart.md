@@ -16,11 +16,15 @@ Internal pull-ups are enabled by the firmware; the buttons only short to GND.
 
 ## 2. Flash the firmware
 
-1. Double-press the reset button: a `NRF52BOOT` drive appears.
+1. Double-press the reset button: a UF2 drive (`NICENANO` on this board)
+   appears.
 2. Copy `ptt-pedal.uf2` to it. The board reboots by itself.
 
-With a running firmware you can also use `pedalctl dfu` and copy the file, or
-let CI produce the UF2.
+Or open **Service → Updates** in the configurator and press **Download and
+flash the latest firmware**: it downloads `ptt-pedal.uf2` from the latest
+GitHub release, switches the pedal into the UF2 bootloader and writes it.
+With a running firmware you can also use `pedalctl dfu` and copy the file
+manually.
 
 ## 3. Configure over USB
 

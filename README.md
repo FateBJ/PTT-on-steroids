@@ -6,7 +6,7 @@ The pedal presents itself to the host as a real HID keyboard and mouse. The oper
 
 ![Configurator](docs/images/gui.png)
 
-Service window (device information, hosts, log):
+Service window (device information, firmware/GUI updates, settings, hosts, log):
 
 ![Service](docs/images/service.png)
 
@@ -18,13 +18,16 @@ Service window (device information, hosts, log):
 - **Flexible actions**: a key, a modifier combo, a media key, a mouse button, mouse movement or a macro with delays — on press and on release
 - **Native configurator** for Windows and Linux: a single binary with no runtime dependencies
 - **4000 mAh Li-Po**: months of standby with the BLE link kept alive
-- **UF2 updates**: double-reset, copy a file, done
+- **Firmware and GUI updates**: Service → Updates downloads the latest firmware from GitHub and flashes it via UF2; the GUI checks GitHub releases and updates itself
 
 ## Download
 
 Prebuilt binaries (`pedalctl`, `pedal-gui` for Windows and Linux) and the
 firmware `ptt-pedal.uf2` are attached to
 [releases](https://github.com/FateBJ/PTT-on-steroids/releases).
+
+The GUI can check for and install newer releases from **Service → Updates**.
+The latest firmware from GitHub is available there as well.
 
 ## Hardware
 
@@ -53,6 +56,7 @@ tools/      Release and flashing helpers
 - Three host slots with a physical switch button and LED indication — done
 - Command line configurator (`pedalctl`) — done
 - GUI configurator (RU/EN, dark/light) — done
+- Firmware flasher and GUI self-update from GitHub releases — done
 - One macro with up to 64 steps (keys, mouse buttons, moves, wheel, delays),
   edited in the GUI with a clickable keyboard and mouse, an action panel and
   a step list, plus a live limit checker and a Help window with the syntax;
@@ -90,6 +94,9 @@ cargo build --release --manifest-path app/Cargo.toml
   busy; remove or block the pedal on that computer while pairing another host.
 - BLE behaviour is verified on Linux; Windows binaries are built by CI but the
   radio path has not been tested there yet.
+- GUI self-update replaces the executable in place, so it needs write access to
+  that file/directory. The firmware flasher always uses the latest GitHub
+  release, so a new firmware becomes available there after it is released.
 
 ## License
 

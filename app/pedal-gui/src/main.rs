@@ -3,6 +3,13 @@
 use eframe::egui;
 use pedal_core::{candidate_ports, Pedal};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Arc;
+use std::time::Duration;
+
+mod updates;
+use updates::{FlashPhase, PreparedFirmware, PreparedGuiUpdate, ReleaseInfo};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Lang {
@@ -37,6 +44,17 @@ fn tr(lang: Lang, ru: &'static str, en: &'static str) -> &'static str {
     match lang {
         Lang::Ru => ru,
         Lang::En => en,
+    }
+}
+
+fn update_progress_bar(ui: &mut egui::Ui, downloaded: u64, total: Option<u64>) {
+    if let Some(total) = total.filter(|total| *total > 0) {
+        let fraction = (downloaded as f32 / total as f32).clamp(0.0, 1.0);
+        ui.add(
+            egui::ProgressBar::new(fraction)
+                .show_percentage()
+                .desired_width(280.0),
+        );
     }
 }
 
@@ -512,9 +530,26 @@ fn macro_add_mouse(steps: &mut Vec<MacroStep>, button: u8, mode: MacroMode) -> b
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ServiceTab {
     Device,
+    Updates,
     Settings,
     Hosts,
     Log,
+}
+
+enum UpdateEvent {
+    GuiCheckDone(Result<ReleaseInfo, String>),
+    GuiDownloadProgress {
+        downloaded: u64,
+        total: Option<u64>,
+    },
+    GuiDownloadDone(Result<PreparedGuiUpdate, String>),
+    FwDownloadProgress {
+        downloaded: u64,
+        total: Option<u64>,
+    },
+    FwDownloadDone(Result<PreparedFirmware, String>),
+    FwFlashStatus(FlashPhase),
+    FwFlashDone(Result<(), String>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -692,12 +727,32 @@ struct App {
     macro_backup: String,
     macro_assign_press: bool,
     keyboard_ru: bool,
+    update_tx: Sender<UpdateEvent>,
+    update_rx: Receiver<UpdateEvent>,
+    gui_checking: bool,
+    gui_latest: Option<ReleaseInfo>,
+    gui_check_error: Option<String>,
+    gui_downloading: bool,
+    gui_download_progress: (u64, Option<u64>),
+    gui_prepared: Option<PreparedGuiUpdate>,
+    gui_update_error: Option<String>,
+    fw_downloading: bool,
+    fw_download_progress: (u64, Option<u64>),
+    fw_prepared: Option<PreparedFirmware>,
+    fw_flashing: bool,
+    fw_flash_phase: Option<FlashPhase>,
+    fw_flash_done: bool,
+    fw_flash_error: Option<String>,
+    fw_cancel: Option<Arc<AtomicBool>>,
+    fw_cancelling: bool,
+    fw_last_tag: Option<String>,
 }
 
 impl App {
     fn new(auto_port: Option<String>) -> Self {
         let ports = candidate_ports();
         let port = auto_port.clone().or_else(|| ports.first().cloned()).unwrap_or_default();
+        let (update_tx, update_rx) = std::sync::mpsc::channel();
 
         let mut app = Self {
             lang: Lang::Ru,
@@ -716,8 +771,11 @@ impl App {
             reconnect_at: None,
             have_config: false,
             service_open: std::env::var("PTT_GUI_SERVICE").is_ok()
-                || std::env::var("PTT_GUI_SETTINGS").is_ok(),
-            service_tab: if std::env::var("PTT_GUI_SETTINGS").is_ok() {
+                || std::env::var("PTT_GUI_SETTINGS").is_ok()
+                || std::env::var("PTT_GUI_UPDATES").is_ok(),
+            service_tab: if std::env::var("PTT_GUI_UPDATES").is_ok() {
+                ServiceTab::Updates
+            } else if std::env::var("PTT_GUI_SETTINGS").is_ok() {
                 ServiceTab::Settings
             } else {
                 ServiceTab::Device
@@ -731,6 +789,25 @@ impl App {
             macro_backup: String::new(),
             macro_assign_press: true,
             keyboard_ru: true,
+            update_tx,
+            update_rx,
+            gui_checking: false,
+            gui_latest: None,
+            gui_check_error: None,
+            gui_downloading: false,
+            gui_download_progress: (0, None),
+            gui_prepared: None,
+            gui_update_error: None,
+            fw_downloading: false,
+            fw_download_progress: (0, None),
+            fw_prepared: None,
+            fw_flashing: false,
+            fw_flash_phase: None,
+            fw_flash_done: false,
+            fw_flash_error: None,
+            fw_cancel: None,
+            fw_cancelling: false,
+            fw_last_tag: None,
         };
 
         if auto_port.is_some() {
@@ -1166,6 +1243,629 @@ impl App {
         }
     }
 
+    fn poll_update_events(&mut self, ctx: &egui::Context) {
+        while let Ok(event) = self.update_rx.try_recv() {
+            match event {
+                UpdateEvent::GuiCheckDone(result) => {
+                    self.gui_checking = false;
+                    match result {
+                        Ok(release) => {
+                            self.gui_latest = Some(release);
+                            self.gui_check_error = None;
+                        }
+                        Err(err) => self.gui_check_error = Some(err),
+                    }
+                }
+                UpdateEvent::GuiDownloadProgress { downloaded, total } => {
+                    self.gui_download_progress = (downloaded, total);
+                }
+                UpdateEvent::GuiDownloadDone(result) => {
+                    self.gui_downloading = false;
+                    match result {
+                        Ok(update) => {
+                            self.gui_update_error = None;
+                            if cfg!(windows) {
+                                self.gui_prepared = Some(update);
+                            } else {
+                                match updates::install_gui_update(&update) {
+                                    Ok(()) => self.gui_prepared = Some(update),
+                                    Err(err) => {
+                                        let _ = std::fs::remove_file(&update.new_path);
+                                        self.gui_update_error = Some(err);
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => self.gui_update_error = Some(err),
+                    }
+                }
+                UpdateEvent::FwDownloadProgress { downloaded, total } => {
+                    self.fw_download_progress = (downloaded, total);
+                }
+                UpdateEvent::FwDownloadDone(result) => {
+                    self.fw_downloading = false;
+                    match result {
+                        Ok(prepared) => {
+                            self.fw_prepared = Some(prepared);
+                            self.start_firmware_flash(ctx);
+                        }
+                        Err(err) => self.fw_flash_error = Some(err),
+                    }
+                }
+                UpdateEvent::FwFlashStatus(phase) => {
+                    if self.fw_flashing {
+                        self.fw_flash_phase = Some(phase);
+                    }
+                }
+                UpdateEvent::FwFlashDone(result) => {
+                    self.fw_flashing = false;
+                    self.fw_cancel = None;
+                    match result {
+                        Ok(()) => {
+                            self.fw_cancelling = false;
+                            self.fw_flash_phase = Some(FlashPhase::Rebooting);
+                            self.fw_flash_done = true;
+                            self.fw_flash_error = None;
+                            if let Some(prepared) = self.fw_prepared.take() {
+                                self.fw_last_tag = Some(prepared.tag);
+                                let _ = std::fs::remove_file(&prepared.path);
+                            }
+                            self.status = tr(
+                                self.lang,
+                                "Прошивка записана — педаль перезагружается…",
+                                "Firmware written — the pedal is rebooting…",
+                            )
+                            .to_string();
+                            self.log("firmware: UF2 written");
+                            self.reconnect_at = Some(
+                                std::time::Instant::now() + Duration::from_secs(2),
+                            );
+                        }
+                        Err(err) => {
+                            self.fw_flash_phase = None;
+                            if self.fw_cancelling || err == "cancelled" {
+                                self.log("firmware: flash cancelled");
+                                self.status = tr(self.lang, "Прошивка отменена", "Firmware cancelled")
+                                    .to_string();
+                            } else {
+                                self.fw_flash_error = Some(err);
+                                self.status = tr(
+                                    self.lang,
+                                    "Прошивка не удалась",
+                                    "Firmware update failed",
+                                )
+                                .to_string();
+                            }
+                            self.fw_cancelling = false;
+                            self.reconnect_at = Some(
+                                std::time::Instant::now() + Duration::from_secs(1),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn start_gui_check(&mut self, ctx: &egui::Context) {
+        if self.gui_checking || self.gui_downloading {
+            return;
+        }
+        self.gui_checking = true;
+        self.gui_check_error = None;
+        let tx = self.update_tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = updates::fetch_latest_release();
+            let _ = tx.send(UpdateEvent::GuiCheckDone(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_gui_download(&mut self, ctx: &egui::Context) {
+        if self.gui_downloading || self.gui_prepared.is_some() {
+            return;
+        }
+        let Some(release) = self.gui_latest.clone() else {
+            return;
+        };
+        let Some(asset) = updates::gui_asset(&release).cloned() else {
+            self.gui_update_error = Some(
+                tr(
+                    self.lang,
+                    "В релизе нет сборки GUI для этого способа запуска",
+                    "The release has no GUI build for this launch method",
+                )
+                .to_string(),
+            );
+            return;
+        };
+        let target = match updates::gui_target_path() {
+            Ok(target) => target,
+            Err(err) => {
+                self.gui_update_error = Some(err);
+                return;
+            }
+        };
+        let new_path = match updates::gui_new_path(&target) {
+            Ok(path) => path,
+            Err(err) => {
+                self.gui_update_error = Some(err);
+                return;
+            }
+        };
+        let version = release.tag.clone();
+        self.gui_downloading = true;
+        self.gui_download_progress = (0, None);
+        self.gui_update_error = None;
+        let expected = asset.size;
+        let tx = self.update_tx.clone();
+        let ctx = ctx.clone();
+
+        std::thread::spawn(move || {
+            let result = (|| -> Result<PreparedGuiUpdate, String> {
+                let progress_tx = tx.clone();
+                let progress_ctx = ctx.clone();
+                let mut last = std::time::Instant::now();
+                let expected = if expected > 0 { Some(expected) } else { None };
+                let mut progress = |downloaded: u64, total: Option<u64>| {
+                    let total = total.or(expected);
+                    if downloaded >= total.unwrap_or(u64::MAX)
+                        || last.elapsed() >= Duration::from_millis(100)
+                    {
+                        let _ = progress_tx.send(UpdateEvent::GuiDownloadProgress {
+                            downloaded,
+                            total,
+                        });
+                        progress_ctx.request_repaint();
+                        last = std::time::Instant::now();
+                    }
+                };
+                let downloaded =
+                    updates::download_asset(&asset.url, &new_path, &mut progress)?;
+                if asset.size > 0 && downloaded != asset.size {
+                    return Err(format!(
+                        "GUI download is incomplete: {downloaded}/{} bytes",
+                        asset.size
+                    ));
+                }
+                Ok(PreparedGuiUpdate {
+                    version,
+                    target,
+                    new_path: new_path.clone(),
+                })
+            })();
+
+            if result.is_err() {
+                let _ = std::fs::remove_file(&new_path);
+            }
+            let _ = tx.send(UpdateEvent::GuiDownloadDone(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_firmware_update(&mut self, ctx: &egui::Context) {
+        if self.fw_downloading || self.fw_flashing {
+            return;
+        }
+        self.fw_downloading = true;
+        self.fw_download_progress = (0, None);
+        self.fw_prepared = None;
+        self.fw_flash_phase = None;
+        self.fw_flash_done = false;
+        self.fw_flash_error = None;
+        self.fw_cancelling = false;
+        self.fw_last_tag = None;
+        let tx = self.update_tx.clone();
+        let ctx = ctx.clone();
+
+        std::thread::spawn(move || {
+            let path = updates::firmware_temp_path();
+            let result = (|| -> Result<PreparedFirmware, String> {
+                let release = updates::fetch_latest_release()?;
+                let asset = release
+                    .firmware_asset()
+                    .ok_or_else(|| {
+                        "the latest GitHub release does not contain ptt-pedal.uf2".to_string()
+                    })?
+                    .clone();
+                let progress_tx = tx.clone();
+                let progress_ctx = ctx.clone();
+                let mut last = std::time::Instant::now();
+                let expected = if asset.size > 0 { Some(asset.size) } else { None };
+                let mut progress = |downloaded: u64, total: Option<u64>| {
+                    let total = total.or(expected);
+                    if downloaded >= total.unwrap_or(u64::MAX)
+                        || last.elapsed() >= Duration::from_millis(100)
+                    {
+                        let _ = progress_tx.send(UpdateEvent::FwDownloadProgress {
+                            downloaded,
+                            total,
+                        });
+                        progress_ctx.request_repaint();
+                        last = std::time::Instant::now();
+                    }
+                };
+                let downloaded = updates::download_asset(&asset.url, &path, &mut progress)?;
+                if asset.size > 0 && downloaded != asset.size {
+                    return Err(format!(
+                        "firmware download is incomplete: {downloaded}/{} bytes",
+                        asset.size
+                    ));
+                }
+                Ok(PreparedFirmware {
+                    tag: release.tag,
+                    path: path.clone(),
+                })
+            })();
+
+            if result.is_err() {
+                let _ = std::fs::remove_file(&path);
+            }
+            let _ = tx.send(UpdateEvent::FwDownloadDone(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_firmware_flash(&mut self, ctx: &egui::Context) {
+        if self.fw_flashing || self.fw_downloading {
+            return;
+        }
+        let Some(firmware) = self.fw_prepared.clone() else {
+            self.fw_flash_error = Some("firmware is not downloaded".to_string());
+            return;
+        };
+
+        let dfu_result = match self.pedal.as_mut() {
+            Some(pedal) => Some(pedal.dfu()),
+            None => None,
+        };
+        match dfu_result {
+            Some(Ok(_)) => self.log("firmware: rebooting into the UF2 bootloader"),
+            Some(Err(err)) => self.log(format!("firmware: DFU command failed: {err}")),
+            None => self.log("firmware: pedal not connected; waiting for the UF2 bootloader"),
+        }
+
+        self.pedal = None;
+        self.info = None;
+        self.hosts = None;
+        self.reconnect_at = None;
+        self.status = tr(
+            self.lang,
+            "Перевожу педаль в загрузчик UF2…",
+            "Switching the pedal into the UF2 bootloader…",
+        )
+        .to_string();
+        self.fw_flash_phase = Some(FlashPhase::Waiting);
+        self.fw_flash_done = false;
+        self.fw_flash_error = None;
+        self.fw_cancelling = false;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.fw_cancel = Some(cancel.clone());
+        self.fw_flashing = true;
+        let tx = self.update_tx.clone();
+        let ctx = ctx.clone();
+        let path = firmware.path;
+
+        std::thread::spawn(move || {
+            let result = updates::wait_for_uf2_and_flash(
+                &path,
+                Duration::from_secs(180),
+                &cancel,
+                |phase| {
+                    let _ = tx.send(UpdateEvent::FwFlashStatus(phase));
+                    ctx.request_repaint();
+                },
+            );
+            let _ = tx.send(UpdateEvent::FwFlashDone(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn cancel_firmware_flash(&mut self) {
+        if let Some(cancel) = &self.fw_cancel {
+            cancel.store(true, Ordering::Relaxed);
+            self.fw_cancelling = true;
+        }
+    }
+
+    fn restart_for_update(&mut self) -> Result<(), String> {
+        if self.fw_downloading || self.fw_flashing {
+            return Err("firmware update is in progress".to_string());
+        }
+        let Some(update) = self.gui_prepared.clone() else {
+            return Err("no update has been downloaded".to_string());
+        };
+
+        #[cfg(windows)]
+        {
+            if !update.new_path.is_file() {
+                return Err(format!("{} is missing", update.new_path.display()));
+            }
+            updates::spawn_windows_update(&update, &self.port)?;
+            std::process::exit(0);
+        }
+
+        #[cfg(not(windows))]
+        {
+            if !update.target.is_file() {
+                return Err(format!("{} is missing", update.target.display()));
+            }
+            let mut args: Vec<std::ffi::OsString> =
+                std::env::args_os().skip(1).collect();
+            if !self.port.is_empty()
+                && !args.iter().any(|arg| arg.to_string_lossy() == self.port)
+            {
+                args.push(self.port.clone().into());
+            }
+            std::process::Command::new(&update.target)
+                .args(&args)
+                .spawn()
+                .map_err(|err| format!("restart {}: {err}", update.target.display()))?;
+            std::process::exit(0);
+        }
+    }
+
+    fn service_updates_ui(&mut self, ui: &mut egui::Ui) {
+        let busy = self.gui_downloading || self.fw_downloading || self.fw_flashing;
+        let error_color = egui::Color32::from_rgb(220, 90, 90);
+        let warning_color = egui::Color32::from_rgb(220, 160, 60);
+
+        ui.heading(tr(self.lang, "Прошивка педали", "Pedal firmware"));
+        let firmware_version = self
+            .info
+            .as_ref()
+            .and_then(|info| info.get("fw"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        ui.label(match firmware_version {
+            Some(version) => format!(
+                "{}: {version}",
+                tr(self.lang, "Прошивка в педали", "Firmware on the pedal")
+            ),
+            None => format!(
+                "{}: {}",
+                tr(self.lang, "Прошивка в педали", "Firmware on the pedal"),
+                tr(self.lang, "не подключена", "not connected")
+            ),
+        });
+        ui.weak(tr(
+            self.lang,
+            "Скачивается ptt-pedal.uf2 из последнего релиза GitHub. Педаль сама перейдёт в загрузчик UF2; не отключайте USB. Если загрузчик не появился — дважды нажмите Reset.",
+            "Downloads ptt-pedal.uf2 from the latest GitHub release. The pedal switches to the UF2 bootloader by itself; do not unplug USB. If the bootloader does not appear, double-press Reset.",
+        ));
+
+        if self.fw_downloading {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr(self.lang, "Скачивание прошивки…", "Downloading firmware…"));
+            });
+            update_progress_bar(
+                ui,
+                self.fw_download_progress.0,
+                self.fw_download_progress.1,
+            );
+        } else if self.fw_flashing {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(match self.fw_flash_phase {
+                    Some(FlashPhase::Waiting) => tr(
+                        self.lang,
+                        "Ожидаю загрузчик UF2… Если его нет — дважды нажмите Reset",
+                        "Waiting for the UF2 bootloader… if it is absent, double-press Reset",
+                    ),
+                    Some(FlashPhase::Found) => {
+                        tr(self.lang, "Загрузчик найден", "Bootloader found")
+                    }
+                    Some(FlashPhase::Writing) => {
+                        tr(self.lang, "Записываю прошивку…", "Writing firmware…")
+                    }
+                    Some(FlashPhase::Rebooting) | None => {
+                        tr(self.lang, "Педаль перезагружается…", "The pedal is rebooting…")
+                    }
+                });
+                if self.fw_cancelling {
+                    ui.weak(tr(self.lang, "Отмена…", "Cancelling…"));
+                } else if ui
+                    .add_enabled(
+                        self.fw_cancel.is_some(),
+                        egui::Button::new(tr(self.lang, "Отмена", "Cancel")),
+                    )
+                    .clicked()
+                {
+                    self.cancel_firmware_flash();
+                }
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(prepared) = self.fw_prepared.clone() {
+                    if ui
+                        .add_enabled(
+                            !busy && !self.gui_checking,
+                            egui::Button::new(tr(
+                                self.lang,
+                                "Повторить прошивку",
+                                "Retry firmware flash",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        self.start_firmware_flash(ui.ctx());
+                    }
+                    if ui
+                        .add_enabled(
+                            !busy && !self.gui_checking,
+                            egui::Button::new(tr(self.lang, "Скачать заново", "Download again")),
+                        )
+                        .clicked()
+                    {
+                        self.start_firmware_update(ui.ctx());
+                    }
+                    ui.weak(format!(
+                        "{} {}",
+                        tr(self.lang, "Загружено:", "Downloaded:"),
+                        prepared.tag
+                    ));
+                } else if ui
+                    .add_enabled(
+                        !busy && !self.gui_checking,
+                        egui::Button::new(tr(
+                            self.lang,
+                            "Скачать и прошить последнюю прошивку",
+                            "Download and flash the latest firmware",
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.start_firmware_update(ui.ctx());
+                }
+            });
+        }
+
+        if let Some(err) = &self.fw_flash_error {
+            ui.colored_label(
+                error_color,
+                format!("{}: {err}", tr(self.lang, "Ошибка", "Error")),
+            );
+        }
+        if self.fw_flash_done {
+            if let Some(tag) = &self.fw_last_tag {
+                ui.colored_label(
+                    egui::Color32::from_rgb(90, 200, 90),
+                    format!(
+                        "{} {}",
+                        tr(
+                            self.lang,
+                            "Прошивка записана из релиза",
+                            "Firmware written from release"
+                        ),
+                        tag
+                    ),
+                );
+            }
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.heading(tr(self.lang, "Обновление GUI", "GUI update"));
+        ui.label(format!(
+            "{}: {}",
+            tr(self.lang, "Установлена версия", "Installed version"),
+            updates::current_gui_version()
+        ));
+
+        ui.horizontal(|ui| {
+            if self.gui_checking {
+                ui.spinner();
+                ui.label(tr(self.lang, "Проверяю обновления…", "Checking for updates…"));
+            } else if ui
+                .add_enabled(
+                    !busy && !self.gui_checking,
+                    egui::Button::new(tr(self.lang, "Проверить обновления", "Check for updates")),
+                )
+                .clicked()
+            {
+                self.start_gui_check(ui.ctx());
+            }
+        });
+        if let Some(err) = &self.gui_check_error {
+            ui.colored_label(
+                error_color,
+                format!("{}: {err}", tr(self.lang, "Ошибка", "Error")),
+            );
+        }
+
+        if let Some(release) = self.gui_latest.clone() {
+            ui.horizontal(|ui| {
+                ui.label(format!(
+                    "{}:",
+                    tr(self.lang, "Последний релиз", "Latest release")
+                ));
+                if release.html_url.is_empty() {
+                    ui.monospace(&release.tag);
+                } else {
+                    ui.hyperlink_to(&release.tag, &release.html_url);
+                }
+            });
+            let current = updates::current_gui_version();
+            if updates::is_newer(&release.tag, current) {
+                if updates::gui_asset(&release).is_some() {
+                    if self.gui_prepared.is_none() {
+                        if ui
+                            .add_enabled(
+                                !busy && !self.gui_checking,
+                                egui::Button::new(format!(
+                                    "{} {}",
+                                    tr(self.lang, "Обновить до", "Update to"),
+                                    release.tag
+                                )),
+                            )
+                            .clicked()
+                        {
+                            self.start_gui_download(ui.ctx());
+                        }
+                    }
+                } else {
+                    ui.colored_label(
+                        warning_color,
+                        tr(
+                            self.lang,
+                            "В релизе нет сборки GUI для этого способа запуска.",
+                            "The release has no GUI build for this launch method.",
+                        ),
+                    );
+                }
+            } else if updates::compare_versions(&release.tag, current)
+                == std::cmp::Ordering::Equal
+            {
+                ui.weak(tr(self.lang, "Установлена последняя версия", "Up to date"));
+            } else {
+                ui.weak(tr(
+                    self.lang,
+                    "Установленная версия новее последнего релиза",
+                    "Installed version is newer than the latest release",
+                ));
+            }
+        }
+
+        if self.gui_downloading {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr(self.lang, "Скачивание обновления GUI…", "Downloading the GUI update…"));
+            });
+            update_progress_bar(ui, self.gui_download_progress.0, self.gui_download_progress.1);
+        }
+        if let Some(err) = &self.gui_update_error {
+            ui.colored_label(
+                error_color,
+                format!("{}: {err}", tr(self.lang, "Ошибка", "Error")),
+            );
+        }
+        if let Some(update) = self.gui_prepared.clone() {
+            let installed = if cfg!(windows) {
+                tr(self.lang, "Обновление загружено:", "Update downloaded:")
+            } else {
+                tr(self.lang, "Обновление установлено:", "Update installed:")
+            };
+            ui.label(format!("{installed} {}", update.version));
+            if ui
+                .add_enabled(
+                    !self.fw_downloading && !self.fw_flashing,
+                    egui::Button::new(tr(
+                        self.lang,
+                        "Перезапустить для обновления",
+                        "Restart to update",
+                    )),
+                )
+                .clicked()
+            {
+                if let Err(err) = self.restart_for_update() {
+                    self.gui_update_error = Some(err);
+                }
+            }
+        }
+    }
+
     fn service_device_ui(&mut self, ui: &mut egui::Ui) {
             if let Some(info) = &self.info {
                 ui.separator();
@@ -1240,6 +1940,11 @@ impl App {
                         );
                         ui.selectable_value(
                             &mut self.service_tab,
+                            ServiceTab::Updates,
+                            tr(self.lang, "Обновления", "Updates"),
+                        );
+                        ui.selectable_value(
+                            &mut self.service_tab,
                             ServiceTab::Settings,
                             tr(self.lang, "Настройки", "Settings"),
                         );
@@ -1256,12 +1961,17 @@ impl App {
                     });
                     ui.separator();
 
-                    match self.service_tab {
-                        ServiceTab::Device => self.service_device_ui(ui),
-                        ServiceTab::Settings => self.service_settings_ui(ui),
-                        ServiceTab::Hosts => self.service_hosts_ui(ui),
-                        ServiceTab::Log => self.service_log_ui(ui),
-                    }
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            match self.service_tab {
+                                ServiceTab::Device => self.service_device_ui(ui),
+                                ServiceTab::Updates => self.service_updates_ui(ui),
+                                ServiceTab::Settings => self.service_settings_ui(ui),
+                                ServiceTab::Hosts => self.service_hosts_ui(ui),
+                                ServiceTab::Log => self.service_log_ui(ui),
+                            }
+                        });
     }
 
     fn macro_editor_ui(&mut self, ui: &mut egui::Ui) {
@@ -1605,22 +2315,6 @@ impl App {
         self.log("ports refreshed");
     }
 
-fn mouse_button_name(lang: Lang, button: u32) -> &'static str {
-    match (button, lang) {
-        (1, Lang::Ru) => "ЛКМ",
-        (1, Lang::En) => "LMB",
-        (2, Lang::Ru) => "ПКМ",
-        (2, Lang::En) => "RMB",
-        (3, Lang::Ru) => "СКМ",
-        (3, Lang::En) => "MMB",
-        (4, Lang::Ru) => "Назад",
-        (4, Lang::En) => "Back",
-        (5, Lang::Ru) => "Вперёд",
-        (5, Lang::En) => "Forward",
-        _ => "?",
-    }
-}
-
     fn keyboard_ui(
         lang: Lang,
         ui: &mut egui::Ui,
@@ -1866,7 +2560,7 @@ fn classic_keyboard(
         painter.rect_stroke(
             area,
             0.12 * unit,
-            egui::Stroke::new(1.0, outline),
+            egui::Stroke::new(1.0_f32, outline),
             egui::StrokeKind::Inside,
         );
 
@@ -2073,7 +2767,7 @@ fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option
         painter.rect_filled(rect, 14.0, bg);
 
         // Cord and plug
-        let cord = egui::Stroke::new(2.0, outline);
+        let cord = egui::Stroke::new(2.0_f32, outline);
         painter.line_segment(
             [
                 rect.min + egui::vec2(cx - 2.5, 8.0),
@@ -2096,7 +2790,7 @@ fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option
         painter.rect_stroke(
             relief,
             3.0,
-            egui::Stroke::new(1.0, outline),
+            egui::Stroke::new(1.0_f32, outline),
             egui::StrokeKind::Inside,
         );
         let plug = egui::Rect::from_min_size(
@@ -2107,14 +2801,14 @@ fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option
         painter.rect_stroke(
             plug,
             5.0,
-            egui::Stroke::new(1.0, outline),
+            egui::Stroke::new(1.0_f32, outline),
             egui::StrokeKind::Inside,
         );
 
         painter.add(egui::Shape::convex_polygon(
             body.clone(),
             body_fill,
-            egui::Stroke::new(1.4, outline),
+            egui::Stroke::new(1.4_f32, outline),
         ));
 
         // Inner contour of the palm
@@ -2127,7 +2821,7 @@ fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option
         painter.add(egui::Shape::line(
             inner,
             egui::Stroke::new(
-                1.0,
+                1.0_f32,
                 egui::Color32::from_rgba_unmultiplied(128, 128, 128, 80),
             ),
         ));
@@ -2140,7 +2834,7 @@ fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option
                 fill,
                 egui::Stroke::NONE,
             ));
-            Self::stroke_polygon(&painter, poly, egui::Stroke::new(1.0, outline));
+            Self::stroke_polygon(&painter, poly, egui::Stroke::new(1.0_f32, outline));
         }
 
         // Wheel housing strip
@@ -2148,7 +2842,7 @@ fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option
         painter.rect_stroke(
             strip,
             20.0,
-            egui::Stroke::new(1.0, outline),
+            egui::Stroke::new(1.0_f32, outline),
             egui::StrokeKind::Inside,
         );
 
@@ -2157,7 +2851,7 @@ fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option
         painter.rect_stroke(
             wheel,
             10.0,
-            egui::Stroke::new(1.0, outline),
+            egui::Stroke::new(1.0_f32, outline),
             egui::StrokeKind::Inside,
         );
         let rib_color = if selected == Some(3) {
@@ -2172,7 +2866,7 @@ fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option
                     egui::pos2(wheel.left() + 5.0, y),
                     egui::pos2(wheel.right() - 5.0, y),
                 ],
-                egui::Stroke::new(1.0, rib_color),
+                egui::Stroke::new(1.0_f32, rib_color),
             );
         }
 
@@ -2182,7 +2876,7 @@ fn mouse_widget(_lang: Lang, ui: &mut egui::Ui, selected: Option<u32>) -> Option
             painter.rect_stroke(
                 area,
                 7.0,
-                egui::Stroke::new(1.0, outline),
+                egui::Stroke::new(1.0_f32, outline),
                 egui::StrokeKind::Inside,
             );
         }
@@ -2278,6 +2972,8 @@ impl eframe::App for App {
             egui::Visuals::light()
         });
 
+        self.poll_update_events(ctx);
+
         if self.pedal.is_none() {
             if let Some(at) = self.reconnect_at {
                 let now = std::time::Instant::now();
@@ -2326,6 +3022,11 @@ impl eframe::App for App {
                         .clicked()
                     {
                         self.service_tab = ServiceTab::Device;
+                        self.service_open = true;
+                        ui.close_menu();
+                    }
+                    if ui.button(tr(self.lang, "Обновления", "Updates")).clicked() {
+                        self.service_tab = ServiceTab::Updates;
                         self.service_open = true;
                         ui.close_menu();
                     }
@@ -2530,11 +3231,14 @@ impl eframe::App for App {
         if self.service_open {
             let mut close_viewport = false;
             let title = tr(self.lang, "Сервис", "Service").to_string();
-            let builder = egui::ViewportBuilder::default()
+            let mut builder = egui::ViewportBuilder::default()
                 .with_title(title)
-                .with_inner_size([640.0, 520.0])
+                .with_inner_size([660.0, 600.0])
                 .with_min_inner_size([420.0, 360.0])
                 .with_resizable(true);
+            if std::env::var("PTT_GUI_TOPMOST").is_ok() {
+                builder = builder.with_always_on_top();
+            }
 
             ctx.show_viewport_immediate(
                 egui::ViewportId::from_hash_of("ptt_service"),
@@ -2590,6 +3294,13 @@ impl eframe::App for App {
             }
         }
 
+        if self.gui_checking
+            || self.gui_downloading
+            || self.fw_downloading
+            || self.fw_flashing
+        {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
     }
 }
 
