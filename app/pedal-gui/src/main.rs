@@ -2189,7 +2189,10 @@ impl eframe::App for App {
                 ui.heading("PTT on Steroids");
             });
             ui.horizontal(|ui| {
-                if ui.button(tr(self.lang, "Макрос", "Macro")).clicked() {
+                if ui
+                    .button(tr(self.lang, "Редактор макроса", "Macro editor"))
+                    .clicked()
+                {
                     self.macro_open = true;
                 }
                 ui.menu_button(tr(self.lang, "Сервис", "Service"), |ui| {
