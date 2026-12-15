@@ -461,6 +461,7 @@ int ble_init(void)
 	}
 
 	hosts_prune_unbonded();
+	hosts_prune_bonds();
 
 	err = start_advertising();
 	atomic_set(&adv_err, err);

@@ -107,6 +107,12 @@ An action of type `macro` references one by `id`.
 A macro runs in its own thread, keeps the keys it pressed, and releases
 everything when it finishes, is stopped, or the pedal is released.
 
+## Bonds
+
+At boot the pedal removes bonds that do not belong to any slot, so stale keys
+from failed pairings cannot exhaust the bond pool. `new_id` removes all bonds
+and the stored IRK.
+
 ## Storage layout
 
 The board's 32 kB storage area is split into two partitions so that the

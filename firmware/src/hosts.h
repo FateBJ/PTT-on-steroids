@@ -37,5 +37,6 @@ void hosts_flush(void);
 bool hosts_pairing_active(void);
 void hosts_pairing_done(void);
 void hosts_prune_unbonded(void);
+void hosts_prune_bonds(void);
 
 #endif /* PTT_HOSTS_H_ */

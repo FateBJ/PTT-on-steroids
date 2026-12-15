@@ -200,6 +200,37 @@ void hosts_pair(uint8_t slot)
 	ble_refresh();
 }
 
+static bt_addr_le_t stale_bonds[CONFIG_BT_MAX_PAIRED];
+static size_t stale_count;
+
+static void collect_stale_bond(struct bt_keys *keys, void *data)
+{
+	ARG_UNUSED(data);
+
+	for (int i = 0; i < PTT_HOST_COUNT; i++) {
+		bt_addr_le_t peer;
+
+		if (hosts_peer((uint8_t)i, &peer) &&
+		    bt_addr_le_eq(&keys->addr, &peer)) {
+			return;
+		}
+	}
+
+	if (stale_count < ARRAY_SIZE(stale_bonds)) {
+		stale_bonds[stale_count++] = keys->addr;
+	}
+}
+
+void hosts_prune_bonds(void)
+{
+	stale_count = 0;
+	bt_keys_foreach_type(BT_KEYS_ALL, collect_stale_bond, NULL);
+
+	for (size_t i = 0; i < stale_count; i++) {
+		(void)bt_unpair(BT_ID_DEFAULT, &stale_bonds[i]);
+	}
+}
+
 void hosts_prune_unbonded(void)
 {
 	for (int i = 0; i < PTT_HOST_COUNT; i++) {
