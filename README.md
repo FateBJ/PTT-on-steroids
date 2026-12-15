@@ -53,7 +53,8 @@ tools/      Release and flashing helpers
 - Three host slots with a physical switch button and LED indication — done
 - Command line configurator (`pedalctl`) — done
 - GUI configurator (RU/EN, dark/light) — done
-- Macros with delays, mouse buttons and movement — done
+- Macros with delays, mouse buttons and movement — done (the pedal stores
+  its configuration in flash and works without the configurator)
 - Windows and Linux builds in CI — done
 
 ## Building

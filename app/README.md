@@ -34,7 +34,9 @@ pedalctl dfu
 
 `pedal-gui` is the desktop configurator: device selection, press/release
 action editor with a key picker (choose from a searchable list or capture the
-key combination by pressing it), host slots with select/pair/unpair buttons,
+key combination by pressing it; changes to the action are saved to the pedal
+automatically, and macro actions can reference macros 1..4), host slots with
+select/pair/unpair buttons,
 macros JSON editor,
 RU/EN and dark/light themes. Start it with a port argument (`pedal-gui /dev/ttyACM0`, `pedal-gui COM3`)
 to connect immediately; the host list shows a pairing-mode hint when the active

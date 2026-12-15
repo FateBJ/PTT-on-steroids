@@ -53,6 +53,7 @@ enum ActionKind {
     Key,
     Consumer,
     Mouse,
+    Macro,
 }
 
 impl ActionKind {
@@ -66,15 +67,18 @@ impl ActionKind {
             (ActionKind::Consumer, Lang::En) => "Consumer",
             (ActionKind::Mouse, Lang::Ru) => "Мышь",
             (ActionKind::Mouse, Lang::En) => "Mouse",
+            (ActionKind::Macro, Lang::Ru) => "Макрос",
+            (ActionKind::Macro, Lang::En) => "Macro",
         }
     }
 }
 
-const ALL_ACTIONS: [ActionKind; 4] = [
+const ALL_ACTIONS: [ActionKind; 5] = [
     ActionKind::None,
     ActionKind::Key,
     ActionKind::Consumer,
     ActionKind::Mouse,
+    ActionKind::Macro,
 ];
 
 const MODS: [(&str, u32); 8] = [
@@ -200,6 +204,7 @@ struct ActionForm {
     usage: u32,
     mods: u32,
     button: u32,
+    macro_id: u32,
 }
 
 impl ActionForm {
@@ -209,6 +214,7 @@ impl ActionForm {
             usage: 0,
             mods: 0,
             button: 1,
+            macro_id: 0,
         }
     }
 
@@ -217,6 +223,7 @@ impl ActionForm {
             "key" => ActionKind::Key,
             "consumer" => ActionKind::Consumer,
             "mouse" => ActionKind::Mouse,
+            "macro" => ActionKind::Macro,
             _ => ActionKind::None,
         };
 
@@ -225,6 +232,7 @@ impl ActionForm {
             usage: value.get("usage").and_then(Value::as_u64).unwrap_or(0) as u32,
             mods: value.get("mods").and_then(Value::as_u64).unwrap_or(0) as u32,
             button: value.get("button").and_then(Value::as_u64).unwrap_or(1) as u32,
+            macro_id: value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32,
         }
     }
 
@@ -243,6 +251,10 @@ impl ActionForm {
             ActionKind::Mouse => json!({
                 "type": "mouse",
                 "button": self.button,
+            }),
+            ActionKind::Macro => json!({
+                "type": "macro",
+                "id": self.macro_id,
             }),
         }
     }
@@ -270,6 +282,7 @@ impl Default for CfgForm {
                 usage: 104, // F13
                 mods: 0,
                 button: 1,
+                macro_id: 0,
             },
             release: ActionForm::none(),
         }
@@ -331,6 +344,8 @@ struct App {
     confirm: Option<ServiceAction>,
     service_open: bool,
     service_tab: ServiceTab,
+    pending_apply: bool,
+    saved_form: String,
 }
 
 impl App {
@@ -356,6 +371,8 @@ impl App {
             confirm: None,
             service_open: std::env::var("PTT_GUI_SERVICE").is_ok(),
             service_tab: ServiceTab::Device,
+            pending_apply: false,
+            saved_form: String::new(),
         };
 
         if auto_port.is_some() {
@@ -454,6 +471,7 @@ impl App {
                     self.cfg.base.get("macros").unwrap_or(&json!([])),
                 )
                 .unwrap_or_else(|_| "[]".to_string());
+                self.saved_form = self.form_snapshot();
                 self.log("configuration read");
             }
             Err(err) => self.fail("get_cfg", err),
@@ -484,6 +502,7 @@ impl App {
         match pedal.set_cfg(value) {
             Ok(reply) => {
                 self.status = tr(self.lang, "Сохранено", "Saved").into();
+                self.saved_form = self.form_snapshot();
                 self.log(format!("saved: {reply}"));
             }
             Err(err) => self.fail("set_cfg", err),
@@ -514,6 +533,18 @@ impl App {
             Ok(reply) => self.log(format!("test: {reply}")),
             Err(err) => self.fail("test", err),
         }
+    }
+
+    fn form_snapshot(&self) -> String {
+        format!(
+            "{}|{}|{}|{}|{}|{}",
+            self.cfg.name,
+            self.cfg.debounce_ms,
+            self.cfg.max_hold_ms,
+            self.cfg.press.to_json(),
+            self.cfg.release.to_json(),
+            self.macros_text
+        )
     }
 
     fn handle_capture(&mut self, ctx: &egui::Context) {
@@ -558,6 +589,7 @@ impl App {
                 action.usage = usage;
                 action.mods = mods;
                 self.log(format!("captured {} ({usage})", key_name(usage)));
+                self.pending_apply = true;
             }
             None => self.log("capture cancelled"),
         }
@@ -821,6 +853,31 @@ fn action_ui(
                 ui.add(egui::DragValue::new(&mut action.button).range(1..=5));
             });
         }
+        ActionKind::Macro => {
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "Макрос", "Macro"));
+                egui::ComboBox::from_id_salt(format!("{id}_macro"))
+                    .selected_text(format!(
+                        "{} {}",
+                        tr(lang, "Макрос", "Macro"),
+                        action.macro_id + 1
+                    ))
+                    .show_ui(ui, |ui| {
+                        for i in 0..4u32 {
+                            ui.selectable_value(
+                                &mut action.macro_id,
+                                i,
+                                format!("{} {}", tr(lang, "Макрос", "Macro"), i + 1),
+                            );
+                        }
+                    });
+                ui.weak(tr(
+                    lang,
+                    "шаги — в разделе «Макросы (JSON)»",
+                    "steps are in the Macros (JSON) section",
+                ));
+            });
+        }
         ActionKind::None => {}
     }
 
@@ -839,6 +896,13 @@ impl eframe::App for App {
             egui::Visuals::light()
         });
         self.handle_capture(ctx);
+
+        if self.pending_apply {
+            self.pending_apply = false;
+            if self.pedal.is_some() {
+                self.apply_cfg();
+            }
+        }
 
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -988,6 +1052,8 @@ impl eframe::App for App {
                 });
 
                 ui.add_space(6.0);
+                let press_before = self.cfg.press.to_json();
+                let release_before = self.cfg.release.to_json();
                 if let Some(request) = App::action_ui(
                     self.lang,
                     ui,
@@ -1018,22 +1084,37 @@ impl eframe::App for App {
                         }
                     }
                 }
+                if self.cfg.press.to_json() != press_before
+                    || self.cfg.release.to_json() != release_before
+                {
+                    self.pending_apply = true;
+                }
 
                 ui.add_space(6.0);
                 egui::CollapsingHeader::new(tr(self.lang, "Макросы (JSON)", "Macros (JSON)"))
                     .show(ui, |ui| {
-                        ui.add(
+                        let response = ui.add(
                             egui::TextEdit::multiline(&mut self.macros_text)
                                 .code_editor()
                                 .desired_rows(6)
                                 .desired_width(f32::INFINITY),
                         );
+                        if response.lost_focus() && response.changed() {
+                            self.pending_apply = true;
+                        }
                         ui.weak(tr(
                             self.lang,
                             "Шаги: key, mouse, move, wheel, delay",
                             "Steps: key, mouse, move, wheel, delay",
                         ));
                     });
+
+                if self.form_snapshot() != self.saved_form {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(220, 160, 60),
+                        tr(self.lang, "есть несохранённые изменения", "unsaved changes"),
+                    );
+                }
 
                 ui.horizontal(|ui| {
                     if ui.button(tr(self.lang, "Прочитать", "Read")).clicked() {
@@ -1129,6 +1210,7 @@ impl eframe::App for App {
 
                                     action.kind = ActionKind::Key;
                                     action.usage = *usage;
+                                    self.pending_apply = true;
                                     self.key_picker = None;
                                 }
                             }
@@ -1240,6 +1322,7 @@ mod tests {
             usage: 104,
             mods: 2,
             button: 1,
+            macro_id: 0,
         };
 
         let back = ActionForm::from_json(&action.to_json());
@@ -1247,6 +1330,22 @@ mod tests {
         assert_eq!(back.kind, ActionKind::Key);
         assert_eq!(back.usage, 104);
         assert_eq!(back.mods, 2);
+    }
+
+    #[test]
+    fn macro_action_roundtrip() {
+        let action = ActionForm {
+            kind: ActionKind::Macro,
+            usage: 0,
+            mods: 0,
+            button: 1,
+            macro_id: 2,
+        };
+
+        let back = ActionForm::from_json(&action.to_json());
+
+        assert_eq!(back.kind, ActionKind::Macro);
+        assert_eq!(back.macro_id, 2);
     }
 
     #[test]
