@@ -11,6 +11,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
+#include <zephyr/drivers/hwinfo.h>
 #include <zephyr/sys/reboot.h>
 #include <zephyr/bluetooth/bluetooth.h>
 
@@ -99,20 +100,25 @@ static void send_line(const char *line)
 
 static void send_info(void)
 {
-	char out[256];
+	char out[320];
+	uint32_t reset_cause = 0U;
+
+	(void)hwinfo_get_reset_cause(&reset_cause);
 
 	snprintf(out, sizeof(out),
-		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.34\","
+		 "{\"ok\":true,\"proto\":1,\"fw\":\"0.3.35\","
 		 "\"hw\":\"promicro_nrf52840\",\"hid\":%d,\"hid_err\":%d,"
 		 "\"ready\":%d,\"ble\":%d,\"ble_err\":%d,\"conn\":%d,"
 		 "\"tx\":%d,\"adv_err\":%d,\"slot\":%u,"
 		 "\"btn\":%d,\"pairing\":%d,\"sec\":%d,"
+		 "\"up\":%u,\"reset\":%u,"
 		 "\"caps\":[\"hid\",\"usb\",\"ble\",\"cdc\",\"cfg\"]}",
 		 hid_err == 0 ? 1 : 0, hid_err, hid_ready() ? 1 : 0,
 		 ble_err == 0 ? 1 : 0, ble_err, ble_connected() ? 1 : 0,
 		 hid_get_transport(), ble_adv_error(), g_cfg.active_slot,
 		 panel_button_pressed() ? 1 : 0, hosts_pairing_active() ? 1 : 0,
-		 ble_last_security_error());
+		 ble_last_security_error(), (unsigned int)(k_uptime_get() / 1000),
+		 (unsigned int)reset_cause);
 	send_line(out);
 }
 

@@ -52,7 +52,10 @@ and also holds DFU, a new BLE
 identity (clears bonds and the IRK and reboots the pedal), unpairing all slots
 and resetting the configuration; each destructive action asks for confirmation. Use a new BLE
 identity when a host keeps a stale key and refuses to pair, and also forget the
-device on that host.
+device on that host. If the pedal reboots and its CDC port name changes,
+the GUI rescans the ports, reconnects and re-applies the configuration that
+was loaded locally (including unsaved edits), so a reboot does not require
+restarting the GUI.
 
 ## Serial port permissions (Linux)
 

@@ -132,6 +132,11 @@ impl Pedal {
 
     /// Try all candidate ports and pick the one that answers `hello`.
     pub fn open_auto() -> Result<Self> {
+        Ok(Self::open_auto_path()?.0)
+    }
+
+    /// Find the pedal among the available ports and return the path used.
+    pub fn open_auto_path() -> Result<(Self, String)> {
         let ports = candidate_ports();
         if ports.is_empty() {
             return Err(Error::NotFound);
@@ -141,7 +146,7 @@ impl Pedal {
         for path in ports {
             match Self::open(&path) {
                 Ok(mut pedal) => match pedal.info() {
-                    Ok(_) => return Ok(pedal),
+                    Ok(_) => return Ok((pedal, path)),
                     Err(e) => last = e,
                 },
                 Err(e) => last = e,

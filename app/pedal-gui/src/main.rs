@@ -749,6 +749,8 @@ struct App {
     service_open: bool,
     service_tab: ServiceTab,
     macro_open: bool,
+    reconnect_at: Option<std::time::Instant>,
+    have_config: bool,
     pending_apply: bool,
     saved_form: String,
     help_open: bool,
@@ -783,6 +785,8 @@ impl App {
             key_query: String::new(),
             confirm: None,
             macro_open: std::env::var("PTT_GUI_MACRO").is_ok(),
+            reconnect_at: None,
+            have_config: false,
             service_open: std::env::var("PTT_GUI_SERVICE").is_ok()
                 || std::env::var("PTT_GUI_SETTINGS").is_ok(),
             service_tab: if std::env::var("PTT_GUI_SETTINGS").is_ok() {
@@ -818,6 +822,25 @@ impl App {
 
     fn fail(&mut self, context: &str, err: pedal_core::Error) {
         self.status = format!("{context}: {err}");
+
+        if matches!(
+            &err,
+            pedal_core::Error::Io(_) | pedal_core::Error::Serial(_)
+        ) {
+            self.log(format!("{context}: {err}; reconnecting"));
+            self.pedal = None;
+            self.info = None;
+            self.hosts = None;
+            self.reconnect_at = Some(
+                std::time::Instant::now() + std::time::Duration::from_millis(500),
+            );
+            self.status = tr(
+                self.lang,
+                "Связь с педалью потеряна — переподключаюсь…",
+                "Pedal connection lost — reconnecting…",
+            )
+            .to_string();
+        }
     }
 
     fn new_identity(&mut self) {
@@ -830,6 +853,9 @@ impl App {
                 self.log("new BLE identity, pedal reboots; reconnect when it is back");
                 self.pedal = None;
                 self.hosts = None;
+                self.reconnect_at = Some(
+                    std::time::Instant::now() + std::time::Duration::from_secs(3),
+                );
                 self.status =
                     tr(self.lang, "Педаль перезагружается…", "Pedal is rebooting…").to_string();
             }
@@ -843,29 +869,51 @@ impl App {
 
     fn connect(&mut self) {
         let result = if self.port.is_empty() {
-            Pedal::open_auto()
+            match Pedal::open_auto_path() {
+                Ok((pedal, path)) => {
+                    self.port = path;
+                    Ok(pedal)
+                }
+                Err(err) => Err(err),
+            }
         } else {
             Pedal::open(&self.port)
         };
 
         match result {
-            Ok(mut pedal) => match pedal.info() {
-                Ok(info) => {
-                    self.info = Some(info);
-                    self.pedal = Some(pedal);
-                    self.status = "connected".into();
-                    self.log("connected");
-                    self.load_cfg();
-                    self.refresh_hosts();
-                }
-                Err(err) => self.fail("info", err),
-            },
+            Ok(pedal) => self.attach(pedal, true),
             Err(err) => self.fail("open", err),
+        }
+    }
+
+    fn attach(&mut self, mut pedal: Pedal, load: bool) {
+        match pedal.info() {
+            Ok(info) => {
+                self.info = Some(info);
+                self.pedal = Some(pedal);
+                self.reconnect_at = None;
+                self.status = "connected".into();
+                self.log(if load { "connected" } else { "reconnected" });
+
+                if load {
+                    self.load_cfg();
+                } else {
+                    // Re-apply the local configuration after a reconnect: the
+                    // pedal may have rebooted and fallen back to defaults.
+                    self.pending_apply = false;
+                    self.last_edit = None;
+                    self.apply_cfg();
+                }
+
+                self.refresh_hosts();
+            }
+            Err(err) => self.fail("info", err),
         }
     }
 
     fn disconnect(&mut self) {
         self.pedal = None;
+        self.reconnect_at = None;
         self.info = None;
         self.status = "disconnected".into();
         self.log("disconnected");
@@ -900,6 +948,7 @@ impl App {
                 .unwrap_or_else(|_| "[]".to_string());
                 self.macro_edit = false;
                 self.macro_backup = self.macros_text.clone();
+                self.have_config = true;
                 self.saved_form = self.form_snapshot();
                 self.log("configuration read");
             }
@@ -1283,7 +1332,7 @@ impl App {
                     .show(ui, |ui| {
                         for key in [
                             "fw", "hw", "hid", "hid_err", "ble", "ble_err", "conn", "slot",
-                            "pairing", "sec", "adv_err", "tx",
+                            "pairing", "sec", "adv_err", "tx", "up", "reset",
                         ] {
                             if let Some(value) = info.get(key) {
                                 ui.label(key);
@@ -1909,6 +1958,37 @@ impl eframe::App for App {
             egui::Visuals::light()
         });
         self.handle_capture(ctx);
+
+        if self.pedal.is_none() {
+            if let Some(at) = self.reconnect_at {
+                let now = std::time::Instant::now();
+
+                if now >= at {
+                    self.reconnect_at = None;
+                    match Pedal::open_auto_path() {
+                        Ok((pedal, path)) => {
+                            let load = !self.have_config;
+                            self.port = path;
+                            self.attach(pedal, load);
+                        }
+                        Err(err) => {
+                            self.status = format!(
+                                "{}: {err}",
+                                tr(self.lang, "переподключение", "reconnect")
+                            );
+                        }
+                    }
+
+                    if self.pedal.is_none() {
+                        self.reconnect_at = Some(
+                            now + std::time::Duration::from_millis(1000),
+                        );
+                    }
+                }
+
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        }
 
         if self.pending_apply {
             let ready = self

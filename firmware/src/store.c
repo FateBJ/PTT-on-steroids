@@ -13,6 +13,7 @@
 #define STORE_OFF_A     0U
 #define STORE_OFF_B     4096U
 #define STORE_OFF_HOSTS 8192U
+#define STORE_OFF_C     12288U
 
 static const struct flash_area *fa;
 
@@ -49,29 +50,30 @@ int store_init(void)
 
 int store_load(config_t *cfg)
 {
-	config_t a;
-	config_t b;
+	const off_t offs[3] = { STORE_OFF_A, STORE_OFF_B, STORE_OFF_C };
+	config_t best;
+	config_t tmp;
+	bool have = false;
 
 	if (fa == NULL) {
 		return -ENODEV;
 	}
 
-	int err_a = read_copy(STORE_OFF_A, &a);
-	int err_b = read_copy(STORE_OFF_B, &b);
+	for (int i = 0; i < 3; i++) {
+		if (read_copy(offs[i], &tmp) != 0) {
+			continue;
+		}
+		if (!have || tmp.seq > best.seq) {
+			best = tmp;
+			have = true;
+		}
+	}
 
-	if (err_a && err_b) {
+	if (!have) {
 		return -ENOENT;
 	}
-	if (err_a) {
-		*cfg = b;
-		return 0;
-	}
-	if (err_b) {
-		*cfg = a;
-		return 0;
-	}
 
-	*cfg = (a.seq >= b.seq) ? a : b;
+	*cfg = best;
 
 	return 0;
 }
@@ -117,7 +119,17 @@ int store_save(config_t *cfg)
 	cfg->crc = 0;
 	cfg->crc = cfg_crc(cfg);
 
-	off = (cfg->seq % 2U) ? STORE_OFF_A : STORE_OFF_B;
+	switch (cfg->seq % 3U) {
+	case 1U:
+		off = STORE_OFF_A;
+		break;
+	case 2U:
+		off = STORE_OFF_B;
+		break;
+	default:
+		off = STORE_OFF_C;
+		break;
+	}
 
 	err = flash_area_erase(fa, off, STORE_COPY_SIZE);
 	if (err) {
