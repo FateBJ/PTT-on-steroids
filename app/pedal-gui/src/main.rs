@@ -1511,7 +1511,7 @@ fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
         text_color,
     );
 
-    for (index, y) in [(4u32, 104.0), (5u32, 142.0)] {
+    for (index, y) in [(5u32, 104.0), (4u32, 142.0)] {
         let area = egui::Rect::from_min_max(
             rect.min + egui::vec2(18.0, y),
             rect.min + egui::vec2(48.0, y + 30.0),
@@ -1559,7 +1559,11 @@ fn mouse_ui(lang: Lang, ui: &mut egui::Ui, action: &mut ActionForm) {
     painter.text(
         rect.min + egui::vec2(40.0, 214.0),
         egui::Align2::LEFT_TOP,
-        tr(lang, "4 — назад, 5 — вперёд", "4 — back, 5 — forward"),
+        tr(
+            lang,
+            "5 — вперёд (сверху), 4 — назад (снизу)",
+            "5 — forward (top), 4 — back (bottom)",
+        ),
         egui::FontId::proportional(11.0),
         visuals.weak_text_color(),
     );
