@@ -4,6 +4,11 @@ The device exposes a JSON-lines protocol over a USB CDC ACM interface. The same
 USB cable carries HID (keyboard, mouse, consumer control), so configuration
 never requires Bluetooth.
 
+The `info` reply also contains `sec`, the last security error seen since boot:
+`0` after a successful handshake, `255` when none happened yet, negative when
+`bt_conn_set_security()` itself failed (for example `-ENOMEM` when the bond
+pool is full).
+
 ## Transport
 
 - USB CDC ACM, 115200 8N1 (the baud rate is ignored by the device).
@@ -168,6 +173,11 @@ was pressed is released first, then the `release` action is tapped, so a
 - Configuration is stored twice with a CRC32 and a sequence number; a write
   interrupted by power loss falls back to the previous copy.
 
+
+The `info` reply also contains `sec`, the last security error seen since boot:
+`0` after a successful handshake, `255` when none happened yet, negative when
+`bt_conn_set_security()` itself failed (for example `-ENOMEM` when the bond
+pool is full).
 
 ## Transport
 

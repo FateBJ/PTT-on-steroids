@@ -30,6 +30,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Test
+        run: cargo test --manifest-path app/Cargo.toml
+
       - name: Build
         run: cargo build --release --manifest-path app/Cargo.toml
 

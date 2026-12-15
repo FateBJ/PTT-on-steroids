@@ -93,6 +93,15 @@ not help, the `{"cmd":"new_id"}` command clears all bonds and the IRK and
 reboots the pedal: it returns as a new device and every host has to be paired
 again.
 
+## Windows notes
+
+- Settings → Bluetooth & devices → Add device → Bluetooth → `PTT Pedal`.
+- BLE HID uses Just Works: Windows normally shows no PIN dialog.
+- If Windows reports "The setup of PTT Pedal has failed", remove the device
+  (Remove device) and add it again; a stale Windows-side bond is the usual
+  cause. If the pedal's side is stale too, use Service → New BLE identity.
+- The pedal must be in pairing mode: the active slot's LED blinks fast.
+
 ## Troubleshooting
 
 - `Permission denied` on Linux: the serial group is not active in the current
