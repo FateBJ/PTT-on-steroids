@@ -225,6 +225,10 @@ impl Pedal {
         self.request(&json!({"cmd": "pair_slot", "slot": slot}))
     }
 
+    pub fn unpair_all(&mut self) -> Result<Value> {
+        self.request(&json!({"cmd": "unpair_all"}))
+    }
+
     pub fn unpair_slot(&mut self, slot: u8) -> Result<Value> {
         self.request(&json!({"cmd": "unpair_slot", "slot": slot}))
     }

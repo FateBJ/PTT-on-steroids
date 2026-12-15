@@ -10,6 +10,29 @@ enum Lang {
     En,
 }
 
+fn confirm_text(lang: Lang, action: ServiceAction) -> &'static str {
+    match (action, lang) {
+        (ServiceAction::Dfu, Lang::Ru) => {
+            "Перезагрузить педаль в загрузчик UF2? Устройство перезапустится."
+        }
+        (ServiceAction::Dfu, Lang::En) => {
+            "Reboot the pedal into the UF2 bootloader? The device will restart."
+        }
+        (ServiceAction::NewIdentity, Lang::Ru) => {
+            "Стереть все бонды и IRK и перезагрузить педаль? Все хосты придётся спарить заново."
+        }
+        (ServiceAction::NewIdentity, Lang::En) => {
+            "Clear all bonds and the IRK and reboot the pedal? Every host must be paired again."
+        }
+        (ServiceAction::UnpairAll, Lang::Ru) => "Отвязать все слоты и удалить их бонды?",
+        (ServiceAction::UnpairAll, Lang::En) => "Unpair every slot and delete its bond?",
+        (ServiceAction::ResetConfig, Lang::Ru) => {
+            "Сбросить настройки к значениям по умолчанию?"
+        }
+        (ServiceAction::ResetConfig, Lang::En) => "Reset the configuration to defaults?",
+    }
+}
+
 fn tr(lang: Lang, ru: &'static str, en: &'static str) -> &'static str {
     match lang {
         Lang::Ru => ru,
@@ -64,6 +87,105 @@ const MODS: [(&str, u32); 8] = [
     ("R Alt", 0x40),
     ("R Gui", 0x80),
 ];
+
+const KEYS: &[(&str, u32)] = &[
+    ("A", 4), ("B", 5), ("C", 6), ("D", 7), ("E", 8), ("F", 9), ("G", 10),
+    ("H", 11), ("I", 12), ("J", 13), ("K", 14), ("L", 15), ("M", 16),
+    ("N", 17), ("O", 18), ("P", 19), ("Q", 20), ("R", 21), ("S", 22),
+    ("T", 23), ("U", 24), ("V", 25), ("W", 26), ("X", 27), ("Y", 28),
+    ("Z", 29),
+    ("1", 30), ("2", 31), ("3", 32), ("4", 33), ("5", 34), ("6", 35),
+    ("7", 36), ("8", 37), ("9", 38), ("0", 39),
+    ("Enter", 40), ("Esc", 41), ("Backspace", 42), ("Tab", 43), ("Space", 44),
+    ("-", 45), ("=", 46), ("[", 47), ("]", 48), ("\\", 49), (";", 51),
+    ("'", 52), ("`", 53), (",", 54), (".", 55), ("/", 56), ("CapsLock", 57),
+    ("F1", 58), ("F2", 59), ("F3", 60), ("F4", 61), ("F5", 62), ("F6", 63),
+    ("F7", 64), ("F8", 65), ("F9", 66), ("F10", 67), ("F11", 68), ("F12", 69),
+    ("PrintScreen", 70), ("ScrollLock", 71), ("Pause", 72), ("Insert", 73),
+    ("Home", 74), ("PageUp", 75), ("Delete", 76), ("End", 77), ("PageDown", 78),
+    ("Right", 79), ("Left", 80), ("Down", 81), ("Up", 82), ("NumLock", 83),
+    ("Kp /", 84), ("Kp *", 85), ("Kp -", 86), ("Kp +", 87), ("Kp Enter", 88),
+    ("Kp 1", 89), ("Kp 2", 90), ("Kp 3", 91), ("Kp 4", 92), ("Kp 5", 93),
+    ("Kp 6", 94), ("Kp 7", 95), ("Kp 8", 96), ("Kp 9", 97), ("Kp 0", 98),
+    ("Kp .", 99), ("Menu", 101),
+    ("F13", 104), ("F14", 105), ("F15", 106), ("F16", 107), ("F17", 108),
+    ("F18", 109), ("F19", 110), ("F20", 111), ("F21", 112), ("F22", 113),
+    ("F23", 114), ("F24", 115),
+];
+
+fn key_name(usage: u32) -> String {
+    KEYS.iter()
+        .find(|(_, code)| *code == usage)
+        .map(|(name, _)| (*name).to_string())
+        .unwrap_or_else(|| format!("HID {usage}"))
+}
+
+fn egui_key_usage(key: egui::Key) -> Option<u32> {
+    use egui::Key::*;
+
+    Some(match key {
+        A => 4, B => 5, C => 6, D => 7, E => 8, F => 9, G => 10, H => 11,
+        I => 12, J => 13, K => 14, L => 15, M => 16, N => 17, O => 18,
+        P => 19, Q => 20, R => 21, S => 22, T => 23, U => 24, V => 25,
+        W => 26, X => 27, Y => 28, Z => 29,
+        Num1 => 30, Num2 => 31, Num3 => 32, Num4 => 33, Num5 => 34,
+        Num6 => 35, Num7 => 36, Num8 => 37, Num9 => 38, Num0 => 39,
+        Enter => 40, Escape => 41, Backspace => 42, Tab => 43, Space => 44,
+        Minus => 45, Equals => 46, Plus => 46, OpenBracket => 47,
+        OpenCurlyBracket => 47, CloseBracket => 48, CloseCurlyBracket => 48,
+        Backslash => 49, Pipe => 49, Semicolon => 51, Colon => 51,
+        Quote => 52, Backtick => 53, Comma => 54, Period => 55, Slash => 56,
+        Questionmark => 56, Exclamationmark => 30,
+        F1 => 58, F2 => 59, F3 => 60, F4 => 61, F5 => 62, F6 => 63,
+        F7 => 64, F8 => 65, F9 => 66, F10 => 67, F11 => 68, F12 => 69,
+        F13 => 104, F14 => 105, F15 => 106, F16 => 107, F17 => 108,
+        F18 => 109, F19 => 110, F20 => 111, F21 => 112, F22 => 113,
+        F23 => 114, F24 => 115,
+        Insert => 73, Home => 74, PageUp => 75, Delete => 76, End => 77,
+        PageDown => 78, ArrowRight => 79, ArrowLeft => 80, ArrowDown => 81,
+        ArrowUp => 82,
+        _ => return None,
+    })
+}
+
+fn egui_mods(mods: &egui::Modifiers) -> u32 {
+    let mut bits = 0;
+
+    if mods.ctrl {
+        bits |= 0x01;
+    }
+    if mods.shift {
+        bits |= 0x02;
+    }
+    if mods.alt {
+        bits |= 0x04;
+    }
+    if mods.command && !mods.ctrl {
+        bits |= 0x08;
+    }
+
+    bits
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ActionRequest {
+    Capture,
+    Pick,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ActionTarget {
+    Press,
+    Release,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ServiceAction {
+    Dfu,
+    NewIdentity,
+    UnpairAll,
+    ResetConfig,
+}
 
 #[derive(Clone, Copy)]
 struct ActionForm {
@@ -196,6 +318,10 @@ struct App {
     macros_text: String,
     status: String,
     log: Vec<String>,
+    capture: Option<ActionTarget>,
+    key_picker: Option<ActionTarget>,
+    key_query: String,
+    confirm: Option<ServiceAction>,
 }
 
 impl App {
@@ -215,6 +341,10 @@ impl App {
             macros_text: "[]".to_string(),
             status: String::new(),
             log: Vec::new(),
+            capture: None,
+            key_picker: None,
+            key_query: String::new(),
+            confirm: None,
         };
 
         if auto_port.is_some() {
@@ -375,6 +505,86 @@ impl App {
         }
     }
 
+    fn handle_capture(&mut self, ctx: &egui::Context) {
+        let Some(target) = self.capture else {
+            return;
+        };
+        let mut captured: Option<Option<(u32, u32)>> = None;
+
+        ctx.input(|input| {
+            for event in &input.events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    if *key == egui::Key::Escape && modifiers.is_none() {
+                        captured = Some(None);
+                        break;
+                    }
+                    if let Some(usage) = egui_key_usage(*key) {
+                        captured = Some(Some((usage, egui_mods(modifiers))));
+                        break;
+                    }
+                }
+            }
+        });
+
+        let Some(captured) = captured else {
+            return;
+        };
+
+        match captured {
+            Some((usage, mods)) => {
+                let action = match target {
+                    ActionTarget::Press => &mut self.cfg.press,
+                    ActionTarget::Release => &mut self.cfg.release,
+                };
+
+                action.kind = ActionKind::Key;
+                action.usage = usage;
+                action.mods = mods;
+                self.log(format!("captured {} ({usage})", key_name(usage)));
+            }
+            None => self.log("capture cancelled"),
+        }
+
+        self.capture = None;
+    }
+
+    fn run_service(&mut self, action: ServiceAction) {
+        match action {
+            ServiceAction::Dfu => {
+                let Some(pedal) = self.pedal.as_mut() else {
+                    self.status =
+                        tr(self.lang, "Нет подключения", "Not connected").to_string();
+                    return;
+                };
+                match pedal.dfu() {
+                    Ok(_) => self.log("DFU: rebooting into the bootloader"),
+                    Err(err) => self.fail("dfu", err),
+                }
+            }
+            ServiceAction::NewIdentity => self.new_identity(),
+            ServiceAction::UnpairAll => {
+                let result = match self.pedal.as_mut() {
+                    Some(pedal) => pedal.unpair_all(),
+                    None => Ok(Value::Null),
+                };
+                match result {
+                    Ok(_) => {
+                        self.log("all slots unpaired");
+                        self.refresh_hosts();
+                    }
+                    Err(err) => self.fail("unpair", err),
+                }
+            }
+            ServiceAction::ResetConfig => self.reset_cfg(),
+        }
+    }
+
     fn refresh_ports(&mut self) {
         self.ports = candidate_ports();
         if self.port.is_empty() {
@@ -383,7 +593,15 @@ impl App {
         self.log("ports refreshed");
     }
 
-fn action_ui(lang: Lang, ui: &mut egui::Ui, id: &str, label: &str, action: &mut ActionForm) {
+fn action_ui(
+    lang: Lang,
+    ui: &mut egui::Ui,
+    id: &str,
+    label: &str,
+    action: &mut ActionForm,
+) -> Option<ActionRequest> {
+    let mut request = None;
+
     ui.horizontal(|ui| {
         ui.label(label);
         egui::ComboBox::from_id_salt(id)
@@ -398,9 +616,16 @@ fn action_ui(lang: Lang, ui: &mut egui::Ui, id: &str, label: &str, action: &mut 
     match action.kind {
         ActionKind::Key => {
             ui.horizontal(|ui| {
-                ui.label(tr(lang, "Код HID", "HID usage"));
+                ui.label(tr(lang, "Клавиша", "Key"));
+                ui.monospace(key_name(action.usage));
+                if ui.button(tr(lang, "Выбрать…", "Choose…")).clicked() {
+                    request = Some(ActionRequest::Pick);
+                }
+                if ui.button(tr(lang, "Захватить", "Capture")).clicked() {
+                    request = Some(ActionRequest::Capture);
+                }
+                ui.label(tr(lang, "код", "code"));
                 ui.add(egui::DragValue::new(&mut action.usage).range(0..=255));
-                ui.label(tr(lang, "(104 = F13)", "(104 = F13)"));
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr(lang, "Модификаторы:", "Modifiers:"));
@@ -432,7 +657,10 @@ fn action_ui(lang: Lang, ui: &mut egui::Ui, id: &str, label: &str, action: &mut 
     }
 
     ui.separator();
+    request
 }
+
+
 }
 
 impl eframe::App for App {
@@ -442,6 +670,7 @@ impl eframe::App for App {
         } else {
             egui::Visuals::light()
         });
+        self.handle_capture(ctx);
 
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -462,6 +691,50 @@ impl eframe::App for App {
                             Lang::Ru => Lang::En,
                             Lang::En => Lang::Ru,
                         };
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.menu_button(tr(self.lang, "Сервис", "Service"), |ui| {
+                    if ui
+                        .button(tr(
+                            self.lang,
+                            "Перезагрузить в загрузчик (DFU)",
+                            "Reboot to bootloader (DFU)",
+                        ))
+                        .clicked()
+                    {
+                        self.confirm = Some(ServiceAction::Dfu);
+                        ui.close_menu();
+                    }
+                    if ui
+                        .button(tr(self.lang, "Новый BLE ID", "New BLE identity"))
+                        .clicked()
+                    {
+                        self.confirm = Some(ServiceAction::NewIdentity);
+                        ui.close_menu();
+                    }
+                    if ui
+                        .button(tr(
+                            self.lang,
+                            "Отвязать все слоты",
+                            "Unpair all slots",
+                        ))
+                        .clicked()
+                    {
+                        self.confirm = Some(ServiceAction::UnpairAll);
+                        ui.close_menu();
+                    }
+                    if ui
+                        .button(tr(
+                            self.lang,
+                            "Сбросить настройки",
+                            "Reset configuration",
+                        ))
+                        .clicked()
+                    {
+                        self.confirm = Some(ServiceAction::ResetConfig);
+                        ui.close_menu();
                     }
                 });
             });
@@ -660,20 +933,36 @@ impl eframe::App for App {
                 });
 
                 ui.add_space(6.0);
-                App::action_ui(
+                if let Some(request) = App::action_ui(
                     self.lang,
                     ui,
                     "press",
                     tr(self.lang, "Нажатие педали", "Pedal press"),
                     &mut self.cfg.press,
-                );
-                App::action_ui(
+                ) {
+                    match request {
+                        ActionRequest::Capture => self.capture = Some(ActionTarget::Press),
+                        ActionRequest::Pick => {
+                            self.key_picker = Some(ActionTarget::Press);
+                            self.key_query.clear();
+                        }
+                    }
+                }
+                if let Some(request) = App::action_ui(
                     self.lang,
                     ui,
                     "release",
                     tr(self.lang, "Отпускание педали", "Pedal release"),
                     &mut self.cfg.release,
-                );
+                ) {
+                    match request {
+                        ActionRequest::Capture => self.capture = Some(ActionTarget::Release),
+                        ActionRequest::Pick => {
+                            self.key_picker = Some(ActionTarget::Release);
+                            self.key_query.clear();
+                        }
+                    }
+                }
 
                 ui.horizontal(|ui| {
                     if ui.button(tr(self.lang, "Прочитать", "Read")).clicked() {
@@ -682,44 +971,11 @@ impl eframe::App for App {
                     if ui.button(tr(self.lang, "Применить", "Apply")).clicked() {
                         self.apply_cfg();
                     }
-                    if ui.button(tr(self.lang, "Сбросить", "Reset")).clicked() {
-                        self.reset_cfg();
-                    }
                     if ui.button(tr(self.lang, "Проверить", "Test")).clicked() {
                         self.test_action();
                     }
                 });
 
-                ui.add_space(4.0);
-                if ui
-                    .button(tr(
-                        self.lang,
-                        "Перезагрузить в загрузчик (DFU)",
-                        "Reboot to bootloader (DFU)",
-                    ))
-                    .clicked()
-                {
-                    if let Some(pedal) = self.pedal.as_mut() {
-                        if let Err(err) = pedal.dfu() {
-                            self.fail("dfu", err);
-                        }
-                    }
-                }
-            });
-
-            ui.add_space(4.0);
-            egui::CollapsingHeader::new(tr(self.lang, "Сервис", "Service")).show(ui, |ui| {
-                ui.weak(tr(
-                    self.lang,
-                    "Новый BLE ID стирает все бонды и IRK: педаль перезагрузится, все хосты нужно спарить заново. Если хост всё равно не подключается — забудь устройство и на нём.",
-                    "A new BLE identity clears all bonds and the IRK: the pedal reboots and every host must be paired again. If a host still refuses, forget the device on that host too.",
-                ));
-                if ui
-                    .button(tr(self.lang, "Новый BLE ID", "New BLE identity"))
-                    .clicked()
-                {
-                    self.new_identity();
-                }
             });
 
             ui.separator();
@@ -734,6 +990,86 @@ impl eframe::App for App {
                 });
             });
         });
+
+        if let Some(target) = self.key_picker {
+            let mut open = true;
+
+            egui::Window::new(tr(self.lang, "Выбор клавиши", "Choose a key"))
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(true)
+                .default_width(340.0)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.key_query)
+                            .hint_text(tr(self.lang, "поиск", "search")),
+                    );
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .max_height(300.0)
+                        .show(ui, |ui| {
+                            let query = self.key_query.trim().to_lowercase();
+
+                            for (name, usage) in KEYS {
+                                if !query.is_empty()
+                                    && !name.to_lowercase().contains(&query)
+                                    && !usage.to_string().contains(&query)
+                                {
+                                    continue;
+                                }
+
+                                if ui
+                                    .selectable_label(false, format!("{name}  ({usage})"))
+                                    .clicked()
+                                {
+                                    let action = match target {
+                                        ActionTarget::Press => &mut self.cfg.press,
+                                        ActionTarget::Release => &mut self.cfg.release,
+                                    };
+
+                                    action.kind = ActionKind::Key;
+                                    action.usage = *usage;
+                                    self.key_picker = None;
+                                }
+                            }
+                        });
+                });
+
+            if !open {
+                self.key_picker = None;
+            }
+        }
+
+        if let Some(action) = self.confirm {
+            egui::Window::new(tr(self.lang, "Подтверждение", "Confirm"))
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label(confirm_text(self.lang, action));
+                    ui.horizontal(|ui| {
+                        if ui.button(tr(self.lang, "Да", "Yes")).clicked() {
+                            self.confirm = None;
+                            self.run_service(action);
+                        }
+                        if ui.button(tr(self.lang, "Отмена", "Cancel")).clicked() {
+                            self.confirm = None;
+                        }
+                    });
+                });
+        }
+
+        if self.capture.is_some() {
+            egui::Window::new(tr(self.lang, "Захват клавиши", "Key capture"))
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label(tr(
+                        self.lang,
+                        "Нажмите нужную клавишу или комбинацию. Esc — отмена.",
+                        "Press the key or combination. Esc cancels.",
+                    ));
+                });
+        }
     }
 }
 
@@ -811,6 +1147,14 @@ mod tests {
         assert_eq!(back.kind, ActionKind::Key);
         assert_eq!(back.usage, 104);
         assert_eq!(back.mods, 2);
+    }
+
+    #[test]
+    fn key_picker_tables() {
+        assert_eq!(key_name(104), "F13");
+        assert_eq!(key_name(4), "A");
+        assert_eq!(egui_key_usage(egui::Key::F13), Some(104));
+        assert_eq!(egui_key_usage(egui::Key::A), Some(4));
     }
 
     #[test]
